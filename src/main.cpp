@@ -8,6 +8,7 @@
 #include <Arduino.h>
 #include "core/system_init.h"
 #include "core/crash_log.h"
+#include "core/breadcrumb.h"
 #include <esp_heap_caps.h>
 #include <mbedtls/platform.h>
 #include "core/supervisor.h"
@@ -37,6 +38,7 @@ void setup() {
 
     Serial.begin(115200);
     CrashLog::install();
+    Crumb::install();
     delay(1000);
     
     Serial.println("\n\n");
@@ -49,6 +51,8 @@ void setup() {
 }
 
 void loop() {
+    Crumb::mark(crumb::SlotLoop, crumb::StepLoopTick);
     Supervisor::tick();
+    Crumb::mark(crumb::SlotLoop, crumb::StepWait);
     vTaskDelay(pdMS_TO_TICKS(1000));
 }

@@ -1,4 +1,5 @@
 #include "mqtt_bridge.h"
+#include "../core/breadcrumb.h"
 #include "ha_discovery.h"
 #include "../core/version.h"
 #include "../storage/device_database.h"
@@ -317,7 +318,9 @@ void MqttBridge::taskEntry(void* arg) { static_cast<MqttBridge*>(arg)->taskLoop(
 void MqttBridge::taskLoop() {
     Item it;
     for (;;) {
+        Crumb::mark(crumb::SlotMqtt, crumb::StepWait);
         if (xQueueReceive(queue, &it, portMAX_DELAY) != pdTRUE) continue;
+        Crumb::mark(crumb::SlotMqtt, crumb::StepMqttPublish, (uint32_t)it.type);
         xSemaphoreTake(lock, portMAX_DELAY);
         esp_mqtt_client_handle_t h = (esp_mqtt_client_handle_t)client;
         const MqttSettings s = cfg;

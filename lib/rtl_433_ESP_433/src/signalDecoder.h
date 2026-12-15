@@ -49,18 +49,9 @@ void rtlSetup();
 void _setCallback(rtl_433_ESPCallBack callback, char* messageBuffer,
                   int bufferSize);
 void _setDebug(int debug);
-void processSignal(pulse_data_t* rtl_pulses);
 void rtl_433_DecoderTask(void* pvParameters);
 extern TaskHandle_t rtl_433_DecoderHandle;
 
-// LINKRA DUO: Flag set by decoder task to indicate current signal source band
-// Read by callback to route decoded signals to correct module handler
-extern volatile bool currentSignalIs868;
-
-// LINKRA DUO: ring buffer of recent UNDECODED pulse trains for offline analysis
-// with desktop rtl_433 (`rtl_433 -r capture.ook`). Returns rtl_433 pulse-data text.
-#include <Arduino.h>
-String linkraDecoderProfile(int top);
-String linkraRawCaptureDump(int maxTrains, int band /*0=all,433,868*/, bool strong = false);
+// LINKRA DUO: linkraDecoderProfile / linkraRawCaptureDump: see rtl_433_decoder.h
 
 #endif

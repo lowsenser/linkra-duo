@@ -5,6 +5,83 @@ Alle nennenswerten Änderungen an Linkra Duo. Format angelehnt an
 [Semantic Versioning](https://semver.org/lang/de/). Die Hardware-Revision (A0.1 = Breadboard)
 wird getrennt von der Firmware-Version geführt.
 
+## 0.8.1-beta – 2026-12-15
+
+### Geändert
+- **Verdrahtung (Breadboard)**: 868 GDO0 GPIO 6 → 5, 868 MISO GPIO 7 → 9,
+  433 MISO GPIO 13 → 14. **Bestehende Aufbauten vor dem Update umstecken.**
+- **433 neu abgestimmt** (Antennen waren vertauscht): Heimprofil 162 kHz und 12 dB
+  OOK-Entscheidungsschwelle statt 203 kHz / 16 dB. Vergleich mit je rund 10 min: 38 statt 13
+  eigenständige Sendungen dreier Sensoren. Das alte Profil läuft als `ook433-92w` kurz mit.
+- **Weboberfläche in der Firmware**: `scripts/embed_web.py` bettet `data/` (gzip, 134 KB)
+  vor jedem Build in `firmware.bin` ein. Updates – auch aus GitHub-Releases – erneuern
+  Firmware und Oberfläche gemeinsam, ein Rollback nimmt beide zurück. `index.html` mit
+  Build-ID als ETag, Assets unveränderlich gecacht.
+- Die alte Kopie der Oberfläche im LittleFS wird beim ersten Start entfernt
+  (nur `/index.html` und `/assets/`).
+
+### Funkteil neu aufgebaut
+- **Beide CC1101 laufen über denselben Code**: ein Treiber (`src/rf/cc1101_radio`) mit Sperre
+  je Modul, eine Pulserfassung per RMT-Hardware für beide Module (`src/rf/rf_capture`):
+  OOK-Telegramme enden nach einer Ruhepause, FSK-Telegramme werden über den Pegel
+  geschnitten (2,5 ms Vorlauf aus dem Ring). Ersetzt den Empfangsteil der Bibliothek
+  (433), die 868-Interrupt-Routine und `rx433_rmt`.
+- `rtl_433_ESP` ist nur noch Decoder (`rtl_433_decoder.h`): Metadaten explizit statt über
+  überladene Felder und globale Variablen; beide Bänder werden **abwechselnd** dekodiert
+  (vorher hatte 868 immer Vorrang). `"mhz"` in dekodierten Ereignissen stimmt jetzt.
+- Zerlegt in Module: Pipeline (`rfPipe`, jetzt für alle Telegramme – Datenbank und MQTT
+  laufen nicht mehr im Decoder-Task), wM-Bus, Scheduler mit Befehlswarteschlange (einziger
+  Ort, der Module umkonfiguriert), Suchlauf als Zustandsmaschine, Diagnose, schlanke
+  Fassade `RFManager`. Host-Tests für Entscheidungs- und Erfassungslogik.
+- Pegelprüfung der OOK-Pakete mit Zeitfenster aus den Ring-Zeitstempeln (±2 ms) statt
+  einer Schätzung; über `/api/rf/tune` abschaltbar oder „weich“ (`levelGate`, `idleUs`,
+  `foldHighUs`). `scripts/tune_matrix.py` nutzt die Anmeldung und kennt neue Varianten
+  (u. a. `orig433` = Einstellung vom Projektbeginn).
+- `scripts/rf_soak.py`: Empfangsmessung je Band/Profil/Modell für Versionsvergleiche.
+- **Wegpunktschreiber** (`src/core/breadcrumb*`): Jeder Funk-Task, die RMT- und wM-Bus-
+  Interrupts, MQTT, der Supervisor und jeder Flash-Lösch- oder Schreibvorgang
+  (Linker-Wrap auf `esp_partition_*`) halten ihren letzten Schritt im RTC-Speicher fest.
+  Dazu kommt je Kern ein Verlauf der letzten 48 seltenen Ereignisse (Profilwechsel,
+  RMT-Neustart, Flash-Löschen mit Task-Namen). Ziel ist der harte Hänger mit `int_wdt`, bei
+  dem weder Panic-Protokoll noch Core-Dump entstehen. `GET /api/diag/crash` zeigt die Spur
+  des vorherigen Laufs unter `crumbs`.
+  Feinere Spur: Die OS-Haken von `esp_flash` markieren jedes Fenster mit abgeschaltetem
+  Cache (`flashOs`: `flash.osStart`/`flash.osEnd`, in dieser Zeit steht der andere Kern).
+  Anlass: In der ersten Spur stand Kern 0 genau 300 ms still, beginnend 3 ms nach einem
+  Flash-Schreibvorgang der Datenbank auf Kern 1.
+- **Harter Hänger (int_wdt), Korrekturversuch:** Beide Spuren zeigen den Hänger beim
+  Beginn eines Flash-Zugriffs, während auf diesem Kern ein RMT-Interrupt weiterläuft.
+  Der Interrupt rief am Paketende `rmt_receive()` auf (liegt in dieser Konfiguration im
+  Flash) und schrieb in einen Symbolring im PSRAM. Jetzt schreibt er nur in internen RAM
+  (Ring 2048 Symbole je Modul) und weckt am Paketende die Erfassungs-Task, die den
+  Empfang sofort neu startet. Neue Kennzahl `rmt.armDelayMaxUs` (längste Lücke zwischen
+  Paketende und Empfangsbereitschaft).
+
+### Projektpflege
+- `scripts/run_tests.sh`: alle Host-Tests (ASan/UBSan) und Web-Tests in einem Aufruf, auch
+  in der CI.
+- Bibliotheken exakt gepinnt (ArduinoJson 7.4.2, ESPAsyncWebServer 3.9.6, AsyncTCP 3.4.10);
+  wirkungslose `-D CONFIG_*`-Flags aus `platformio.ini` entfernt.
+- `CLAUDE.md` mit den Betriebsregeln für KI-Assistenten und Mitwirkende.
+
+### Entfernt
+- Toter Code: `src/rf/rf_protocols.*`, `patches/rtl_433_ESP_dual_spi.h`.
+- `scripts/deploy_web.py` und die Endpunkte `/api/fs/upload`, `/api/fs/delete` (kein
+  Schreibzugriff mehr aufs Dateisystem über HTTP). Zum Entwickeln an der Oberfläche:
+  `npm run dev` mit Proxy aufs Gerät.
+
+### Behoben
+- Wiederholungen einer Aussendung (gleiche Werte innerhalb von 3 s) zählen nur noch einmal und
+  bestätigen kein neues Gerät mehr. Fernbedienungen werden wie bisher jedes Mal gemeldet.
+- inFactory: ungültige Feuchte-Ziffern werden abgelehnt (Conrad S3318P wurde als inFactory erkannt).
+- LaCrosse TX29/35: abgeschnittene Telegramme werden verworfen; FSK-Telegramme mit wenigen
+  Pulsen (ab 10 statt 17) erreichen den Decoder, Nachlauf 1,5 statt 0,5 ms.
+- Rauschsperre sinkt auch bei Profilen mit kurzer Verweildauer wieder; der Rauschboden wird nach
+  jedem Profilwechsel neu gelernt.
+- Fehler beim Einstellen eines Profils: ein Wiederholversuch. `activeMs` stimmt bei festem Profil.
+- Doku: README, SECURITY und Vorlagen auf den aktuellen Stand gebracht.
+- Protokoll zeigt Rauschen, Zugnummer und Messwerte sowie unbestätigte Geräte.
+
 ## 0.8.0-beta – 2026-11-25
 
 ### Hinzugefügt

@@ -5,6 +5,7 @@
 #include "../integration/ha_discovery.h"
 #include "../integration/mqtt_bridge.h"
 #include "wifi_manager.h"
+#include "ota_session.h"
 
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -174,7 +175,7 @@ bool UpdateCheck::requestCheck(String& err) {
 bool UpdateCheck::requestInstall(String& err) {
     if (busy() || running_) { err = "Es läuft bereits ein Update oder eine Prüfung"; return false; }
     if (state_ != State::Available) { err = "Kein Update verfügbar"; return false; }
-    if (Update.isRunning()) { err = "Es läuft bereits ein Update (Upload)"; return false; }
+    if (Update.isRunning() || OtaSession::active()) { err = "Es läuft bereits ein Update (Upload)"; return false; }
     if (!spawn(kBitInstall)) { err = "Konnte nicht starten (Speicher)"; return false; }
     return true;
 }

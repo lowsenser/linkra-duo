@@ -9,8 +9,8 @@
 namespace {
 // Tasks whose stack reserve is worth watching. Names as FreeRTOS stores them:
 // max 15 characters (longer names are truncated, and xTaskGetHandle asserts on them).
-const char* const kTasks[] = {"systemInit", "rfProfiles", "wmbus", "rfPipe", "rx433rmt", "rx868Receiver",
-                              "rtl_433_Decoder", "rtl_433_Receive", "mqttPub", "async_tcp", "loopTask", "authBtn"};
+const char* const kTasks[] = {"systemInit", "rfProfiles", "rfCapture", "wmbus", "rfPipe", "rfDecoder",
+                              "mqttPub", "async_tcp", "loopTask", "authBtn"};
 constexpr uint32_t kHeapCriticalBytes = 24 * 1024;
 constexpr uint32_t kCriticalForMs = 60000;
 uint32_t lowSinceMs = 0;

@@ -9,6 +9,8 @@
 #include "../storage/device_database.h"
 #include "../integration/mqtt_bridge.h"
 #include "update_check.h"
+#include "ota_session.h"
+#include "web_ui.h"
 #include "../core/crash_log.h"
 #include <LittleFS.h>
 #include "signalDecoder.h"
@@ -17,6 +19,9 @@
 #include <AsyncJson.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include <esp_core_dump.h>
+
+#include "../core/breadcrumb.h"
 #include <esp_system.h>
 #include <esp_chip_info.h>
 #include <esp_idf_version.h>
@@ -55,23 +60,6 @@ void LinkraWebServer::scheduleRestart(uint32_t delayMs) {
     Serial.printf("[Web] Neustart in %u ms\n", (unsigned)delayMs);
 }
 
-// Nur die Web-UI darf hochgeladen/gelöscht werden: /index.html und /assets/<pfad>
-// mit [A-Za-z0-9._-]-Segmenten (kein "..", keine leeren oder versteckten Segmente).
-static bool webPathOk(const String& p) {
-    if (p == "/index.html") return true;
-    if (!p.startsWith("/assets/") || p.length() <= 8 || p.length() > 96) return false;
-    if (p.endsWith(".part")) return false;
-    char prev = '/';
-    for (size_t i = 8; i < p.length(); i++) {
-        const char c = p[i];
-        const bool ok = isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_' || c == '/';
-        if (!ok) return false;
-        if (c == '/' && prev == '/') return false;
-        if (c == '.' && (prev == '.' || prev == '/')) return false;
-        prev = c;
-    }
-    return prev != '/';
-}
 
 // Zustand eines Datei-/OTA-Uploads (request->_tempObject, wird per free() freigegeben).
 struct UploadState {
@@ -147,6 +135,25 @@ const char* getContentType(const String& filename) {
     return "text/plain";
 }
 
+// Up to 0.8.0 the web UI lived in LittleFS (/index.html, /assets/*). Since 0.8.1 it is
+// embedded in the firmware; the old copy is never served, so it is removed once.
+// Only these paths are touched – never the device database or other files.
+static void removeOldWebUi() {
+    size_t n = 0;
+    for (const char* f : {"/index.html", "/index.html.gz"})
+        if (LittleFS.exists(f) && LittleFS.remove(f)) n++;
+    File dir = LittleFS.open("/assets");
+    if (dir && dir.isDirectory()) {
+        std::vector<String> files;
+        for (File f = dir.openNextFile(); f; f = dir.openNextFile())
+            if (!f.isDirectory()) files.push_back(String("/assets/") + f.name());
+        dir.close();
+        for (const auto& f : files) if (LittleFS.remove(f)) n++;
+        LittleFS.rmdir("/assets");
+    }
+    if (n) Serial.printf("[Web] Alte Weboberfläche aus LittleFS entfernt (%u Dateien)\n", (unsigned)n);
+}
+
 void LinkraWebServer::begin() {
     EventBus& bus = EventBus::getInstance();
     
@@ -157,9 +164,11 @@ void LinkraWebServer::begin() {
         Serial.println("[Web] WARNING: LittleFS mount failed");
     } else {
         Serial.println("[Web] LittleFS mounted");
+        removeOldWebUi();
         Serial.println("[Web] Files in LittleFS:");
         listDir(LittleFS, "/", 2);
     }
+    Serial.printf("[Web] Weboberfläche aus der Firmware: %u Dateien, Build %s\n", (unsigned)webui::kAssetCount, webui::kBuildId);
     
     // Anmeldung/CSRF für alle Anfragen (auch SSE und statische Dateien).
     // Läuft nach dem vollständigen Body, vor dem Handler; Upload-Callbacks
@@ -215,20 +224,33 @@ void LinkraWebServer::begin() {
 }
 
 void LinkraWebServer::setupRoutes() {
-    // Root und /index.html (öffentlich). Sonst liefert der Server aus LittleFS
-    // nur /assets/* aus – nie devices.db, hunt.json o. Ä.
-    auto sendIndex = [](AsyncWebServerRequest* request) {
-        if (LittleFS.exists("/index.html")) {
-            AsyncWebServerResponse* r = request->beginResponse(LittleFS, "/index.html", "text/html");
-            r->addHeader("Cache-Control", "no-cache");
-            request->send(r);
-        } else {
-            request->send(200, "text/html",
-                "<html><body><h1>Linkra Duo</h1><p>Web interface not found.</p></body></html>");
+    // Web UI from flash (src/network/web_ui.h, embedded at build time). Public:
+    // "/", "/index.html" and "/assets/*" only. Hashed assets are immutable; the
+    // index revalidates with the UI build id as ETag.
+    auto sendAsset = [](AsyncWebServerRequest* request, const webui::Asset* a, bool immutable) {
+        const String etag = String("\"") + webui::kBuildId + "\"";
+        if (!immutable && request->hasHeader("If-None-Match") && request->header("If-None-Match") == etag) {
+            request->send(304);
+            return;
         }
+        AsyncWebServerResponse* r = request->beginResponse(200, a->type, a->data, a->len);
+        if (a->gzip) r->addHeader("Content-Encoding", "gzip");
+        r->addHeader("Cache-Control", immutable ? "public, max-age=31536000, immutable" : "no-cache");
+        if (!immutable) r->addHeader("ETag", etag);
+        request->send(r);
+    };
+    auto sendIndex = [sendAsset](AsyncWebServerRequest* request) {
+        const webui::Asset* a = webui::find("/index.html");
+        if (a) sendAsset(request, a, false);
+        else request->send(500, "text/plain", "Web UI fehlt im Build");
     };
     server.on("/index.html", HTTP_GET | HTTP_HEAD, sendIndex);
     server.on("/", HTTP_GET | HTTP_HEAD, sendIndex);
+    server.on(AsyncURIMatcher::dir("/assets"), HTTP_GET | HTTP_HEAD, [sendAsset](AsyncWebServerRequest* request) {
+        const webui::Asset* a = webui::find(request->url().c_str());
+        if (a) sendAsset(request, a, true);
+        else request->send(404, "text/plain", "Not Found");
+    });
 
     // API: Config Status (Setup Wizard)
     server.on("/api/config/status", HTTP_GET, [](AsyncWebServerRequest* request) {
@@ -341,6 +363,7 @@ void LinkraWebServer::setupRoutes() {
     server.on("/api/system", HTTP_GET, [](AsyncWebServerRequest* request) {
         JsonDocument d;
         d["version"] = LINKRA_FW_VERSION;
+        d["ui_build"] = webui::kBuildId;
         d["hardware"] = "A0.1";
         d["build"] = __DATE__ " " __TIME__;
         d["idf"] = esp_get_idf_version();
@@ -394,6 +417,56 @@ void LinkraWebServer::setupRoutes() {
     });
     
     // API: OTA Update
+    // Resumable firmware upload in chunks (src/network/ota_session.h). Specific routes
+    // first: AsyncWebServer matches "/api/ota" also as a prefix of "/api/ota/...".
+    server.on("/api/ota/begin", HTTP_POST, [](AsyncWebServerRequest* request, JsonVariant& json) {
+        String err;
+        const int st = OtaSession::begin(json["size"] | 0U, json["sha256"] | "", err);
+        if (st) { AuthHttp::sendError(request, st, st == 409 ? "busy" : st == 503 ? "probation" : "invalid", err.c_str()); return; }
+        request->send(200, "application/json", OtaSession::statusJson());
+    });
+    server.on("/api/ota/chunk", HTTP_POST,
+        [](AsyncWebServerRequest* request) {
+            UploadState* st = (UploadState*)request->_tempObject;
+            const int status = st ? st->status : 400;   // set by the body handler
+            if (status == 401) { AuthHttp::sendError(request, 401, "unauthorized", "Anmeldung erforderlich"); return; }
+            if (status != 0) {
+                AuthHttp::sendError(request, status, "chunk", status == 409 ? "Offset passt nicht – Status abfragen" : "Ungültiges Stück");
+                return;
+            }
+            String err;
+            const int e = OtaSession::endChunk(err);
+            if (e) { AuthHttp::sendError(request, e, "chunk", err.c_str()); return; }
+            request->send(200, "application/json", OtaSession::statusJson());
+        },
+        nullptr,
+        [](AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
+            UploadState* st = uploadState(request);
+            if (!st) return;
+            if (index == 0) {
+                // the body arrives before the auth middleware runs: check here
+                if (!AuthHttp::requestAuthorized(request)) { st->status = 401; return; }
+                const uint32_t off = request->hasParam("offset") ? strtoul(request->getParam("offset")->value().c_str(), nullptr, 10) : 0;
+                String err;
+                st->status = OtaSession::startChunk(off, total, err);
+            }
+            if (st->status == 0) OtaSession::addData(data, len);
+        });
+    server.on("/api/ota/status", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", OtaSession::statusJson());
+    });
+    server.on("/api/ota/finish", HTTP_POST, [](AsyncWebServerRequest* request) {
+        String err;
+        const int st = OtaSession::finish(err);
+        if (st) { AuthHttp::sendError(request, st, "update_failed", err.c_str()); return; }
+        request->send(200, "application/json", "{\"status\":\"success\",\"reboot\":true}");
+        LinkraWebServer::scheduleRestart(500);
+    });
+    server.on("/api/ota/abort", HTTP_POST, [](AsyncWebServerRequest* request) {
+        OtaSession::abort("Client");
+        request->send(200, "application/json", OtaSession::statusJson());
+    });
+
     server.on("/api/ota", HTTP_POST,
         [](AsyncWebServerRequest* request) {
             UploadState* st = (UploadState*)request->_tempObject;
@@ -460,7 +533,43 @@ void LinkraWebServer::setupRoutes() {
     });
 
     server.on("/api/diag/crash", HTTP_GET, [](AsyncWebServerRequest* request) {
-        request->send(200, "application/json", CrashLog::json());
+        // panic record + breadcrumb trail of the previous boot (hard lockups leave no panic record)
+        String s = CrashLog::json();
+        s.remove(s.length() - 1);
+        s += ",\"crumbs\":" + Crumb::json() + "}";
+        request->send(200, "application/json", s);
+    });
+    // Core dump of the last panic (flash partition "coredump", kept across OTA updates):
+    // task, PC, backtrace and exception registers. Addresses map to the firmware ELF of
+    // that build (app_elf_sha256): xtensa-esp32s3-elf-addr2line -pfiaC -e firmware.elf <pc>...
+    server.on("/api/diag/coredump", HTTP_GET, [](AsyncWebServerRequest* request) {
+        JsonDocument d;
+        const esp_err_t chk = esp_core_dump_image_check();
+        d["present"] = chk == ESP_OK;
+        if (chk != ESP_OK) d["check"] = esp_err_to_name(chk);
+        esp_core_dump_summary_t* sm = (esp_core_dump_summary_t*)heap_caps_calloc(1, sizeof(esp_core_dump_summary_t), MALLOC_CAP_SPIRAM);
+        if (chk == ESP_OK && sm && esp_core_dump_get_summary(sm) == ESP_OK) {
+            char hex[12];
+            auto h = [&hex](uint32_t v) { snprintf(hex, sizeof hex, "0x%08lx", (unsigned long)v); return String(hex); };
+            d["task"] = sm->exc_task;
+            d["pc"] = h(sm->exc_pc);
+            d["elf_sha256"] = (const char*)sm->app_elf_sha256;
+            JsonArray bt = d["backtrace"].to<JsonArray>();
+            for (uint32_t i = 0; i < sm->exc_bt_info.depth && i < 16; i++) bt.add(h(sm->exc_bt_info.bt[i]));
+            d["backtrace_corrupted"] = sm->exc_bt_info.corrupted;
+            d["exc_cause"] = sm->ex_info.exc_cause;
+            d["exc_vaddr"] = h(sm->ex_info.exc_vaddr);
+            JsonArray ep = d["epc"].to<JsonArray>();
+            for (int i = 0; i < EPCx_REGISTER_COUNT; i++) ep.add(h(sm->ex_info.epcx[i]));
+        }
+        if (sm) heap_caps_free(sm);
+        String out;
+        serializeJson(d, out);
+        request->send(200, "application/json", out);
+    });
+    server.on("/api/diag/coredump/erase", HTTP_POST, [](AsyncWebServerRequest* request) {
+        const esp_err_t e = esp_core_dump_image_erase();
+        request->send(e == ESP_OK ? 200 : 500, "application/json", e == ESP_OK ? "{\"erased\":true}" : "{\"erased\":false}");
     });
 
     server.on("/api/mqtt/devices", HTTP_GET, [](AsyncWebServerRequest* request) {
@@ -634,100 +743,12 @@ void LinkraWebServer::setupRoutes() {
         request->send(response);
     });
     
-    // API: 433 Library Internal Diagnostics
+    // API: 433 radio diagnostics (registers read under the radio lock)
     server.on("/api/rf/diag433", HTTP_GET, [](AsyncWebServerRequest* request) {
-        // Sample GDO0 pin normally
-        int gdo0High = 0;
-        for (int i = 0; i < 1000; i++) {
-            if (digitalRead(RF_MODULE_GDO0)) gdo0High++;
-        }
-        
-        // The forced-GDO0 register test was removed: it rewrote IOCFG0 from the web
-        // task without the radio mutex, racing the capture (review 05 H4).
-        const int gdo0ForcedHigh = -1, gdo0ForcedLow = -1;
-        
-        AsyncResponseStream* response = request->beginResponseStream("application/json");
-        response->printf("{\"libTotalSignals\":%d,", rtl_433_ESP::totalSignals);
-        response->printf("\"libMessageCount\":%d,", rtl_433_ESP::messageCount);
-        response->printf("\"libIgnoredSignals\":%d,", rtl_433_ESP::ignoredSignals);
-        response->printf("\"libUnparsedSignals\":%d,", rtl_433_ESP::unparsedSignals);
-        response->printf("\"currentRssi\":%d,", rtl_433_ESP::currentRssi);
-        response->printf("\"averageRssi\":%d,", rtl_433_ESP::averageRssi);
-        response->printf("\"rssiThreshold\":%d,", rtl_433_ESP::rssiThreshold);
-        response->printf("\"rssiThresholdDelta\":%d,", rtl_433_ESP::rssiThresholdDelta);
-        response->printf("\"ookModulation\":%s,", rtl_433_ESP::ookModulation ? "true" : "false");
-        response->printf("\"lastIgnoredPulses\":%d,", rtl_433_ESP::lastIgnoredPulses);
-        response->printf("\"lastIgnoredDurationUs\":%lu,", rtl_433_ESP::lastIgnoredDuration);
-        response->printf("\"lastIgnoredRssi\":%d,", rtl_433_ESP::lastIgnoredRssi);
-        response->printf("\"lastUnparsedPulses\":%d,", rtl_433_ESP::lastUnparsedPulses);
-        response->printf("\"lastUnparsedDurationUs\":%lu,", rtl_433_ESP::lastUnparsedDuration);
-        response->printf("\"lastUnparsedRssi\":%d,", rtl_433_ESP::lastUnparsedRssi);
-        response->printf("\"lastUnparsedIs868\":%s,", rtl_433_ESP::lastUnparsedIs868 ? "true" : "false");
-        response->print("\"lastUnparsedPG\":[");
-        for (int i = 0; i < 16; i++) {
-            if (i > 0) response->print(",");
-            response->printf("%d", rtl_433_ESP::lastUnparsedPulseGap[i]);
-        }
-        response->print("],");
-        response->printf("\"gdo0_pin\":%d,", RF_MODULE_GDO0);
-        response->printf("\"gdo0_normal\":%d,", gdo0High);
-        response->printf("\"gdo0_forcedHigh\":%d,", gdo0ForcedHigh);
-        response->printf("\"gdo0_forcedLow\":%d,", gdo0ForcedLow);
-        response->printf("\"cc1101_IOCFG0\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x02));
-        response->printf("\"cc1101_PKTCTRL0\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x08));
-        response->printf("\"cc1101_FSCTRL1\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x0B));
-        response->printf("\"cc1101_MDMCFG2\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x12));
-        response->printf("\"cc1101_MDMCFG4\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x10));
-        response->printf("\"cc1101_MDMCFG3\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x11));
-        response->printf("\"cc1101_FOCCFG\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x19));
-        response->printf("\"cc1101_AGCCTRL2\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x1B));
-        response->printf("\"cc1101_AGCCTRL1\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x1C));
-        response->printf("\"cc1101_AGCCTRL0\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x1D));
-        response->printf("\"cc1101_FREND1\":\"0x%02X\",", rtl_433_ESP::readCC1101Reg(0x21));
-        // FREQ registers: verify actual tuned frequency
-        // f_carrier = (26000000 / 65536) * FREQ[23:0]
-        uint8_t freq2 = rtl_433_ESP::readCC1101Reg(0x0D);
-        uint8_t freq1 = rtl_433_ESP::readCC1101Reg(0x0E);
-        uint8_t freq0 = rtl_433_ESP::readCC1101Reg(0x0F);
-        uint32_t freqWord = ((uint32_t)freq2 << 16) | ((uint32_t)freq1 << 8) | freq0;
-        float actualFreqMHz = (26000000.0f / 65536.0f) * freqWord / 1000000.0f;
-        response->printf("\"cc1101_FREQ2\":\"0x%02X\",", freq2);
-        response->printf("\"cc1101_FREQ1\":\"0x%02X\",", freq1);
-        response->printf("\"cc1101_FREQ0\":\"0x%02X\",", freq0);
-        response->printf("\"cc1101_actualFreqMHz\":%.4f,", actualFreqMHz);
-        // CC1101 state machine status (0x35 = MARCSTATE, burst read for status regs)
-        uint8_t marcState = rtl_433_ESP::readCC1101Reg(0x35 | 0x40);
-        response->printf("\"cc1101_MARCSTATE\":\"0x%02X\",", marcState);
-        // Direct RSSI register read (0x34 = RSSI status reg, 0xC0 = burst status)
-        uint8_t rssiRaw = rtl_433_ESP::readCC1101Reg(0x34 | 0xC0);
-        int rssiDbm = (rssiRaw >= 128) ? ((int)rssiRaw - 256) / 2 - 74 : ((int)rssiRaw) / 2 - 74;
-        response->printf("\"cc1101_rawRssiReg\":\"0x%02X\",", rssiRaw);
-        response->printf("\"cc1101_rssiDbm\":%d,", rssiDbm);
-        response->printf("\"cc1101_radioGetRSSI\":%d,", rtl_433_ESP::readRSSI());
-        response->printf("\"enabledReceiver\":%s,", rtl_433_ESP::isReceiverEnabled() ? "true" : "false");
-        response->printf("\"receiverTaskLoops\":%d,", rtl_433_ESP::receiverTaskLoops);
-        // GDO0 edge activity: count transitions over 100ms
-        int gdo0Edges = 0;
-        int lastState = digitalRead(RF_MODULE_GDO0);
-        unsigned long edgeStart = micros();
-        while (micros() - edgeStart < 100000) { // 100ms
-            int s = digitalRead(RF_MODULE_GDO0);
-            if (s != lastState) { gdo0Edges++; lastState = s; }
-        }
-        response->printf("\"gdo0_edges_100ms\":%d,", gdo0Edges);
-        // ISR activity
-        response->printf("\"isrNoiseCount\":%d,", rtl_433_ESP::getNoiseCount());
-        response->printf("\"isrCurrentPulses\":%d,", rtl_433_ESP::getCurrentPulses());
-        response->printf("\"isrReceiveMode\":%s,", rtl_433_ESP::getReceiveMode() ? "true" : "false");
-        // Peak signal tracking (never reset, only reboot clears)
-        response->printf("\"peakRssi\":%d,", rtl_433_ESP::peakRssi);
-        response->printf("\"recvModeEntries\":%d,", rtl_433_ESP::recvModeEntries);
-        response->printf("\"maxPulsesInSignal\":%d,", rtl_433_ESP::maxPulsesInSignal);
-        response->printf("\"maxSignalDurationUs\":%lu}", rtl_433_ESP::maxSignalDuration);
-        request->send(response);
+        request->send(200, "application/json", RFManager::getInstance().getDiag433JSON());
     });
 
-    // API: 868 Module Diagnostics (raw SPI register reads)
+    // API: 868 radio diagnostics (registers read under the radio lock)
     server.on("/api/rf/diag868", HTTP_GET, [](AsyncWebServerRequest* request) {
         String json = RFManager::getInstance().getDiag868JSON();
         request->send(200, "application/json", json);
@@ -761,7 +782,8 @@ void LinkraWebServer::setupRoutes() {
     });
     
     // Tuning: POST {"band":"868","freqMHz":868.32,"bwKHz":203,"bitrateKbps":17.24,"devKHz":40,
-    //  "mod":"FSK","agc2":7,"agc1":0,"agc0":145,"frend1":182,"fsctrl1":6,"durationMs":60000}
+    //  "mod":"FSK","agc2":7,"agc1":0,"agc0":145,"frend1":182,"fsctrl1":6,"durationMs":60000,
+    //  "minPulseUs":50,"levelGate":2,"idleUs":10000,"foldHighUs":150}
     server.on("/api/rf/tune", HTTP_POST, [](AsyncWebServerRequest *request, JsonVariant &json) {
         RFManager& rf = RFManager::getInstance();
         const bool is868 = strcmp(json["band"] | "868", "868") == 0;
@@ -775,6 +797,10 @@ void LinkraWebServer::setupRoutes() {
         t.agc2 = json["agc2"] | 0x07; t.agc1 = json["agc1"] | 0x00; t.agc0 = json["agc0"] | 0x91;
         t.frend1 = json["frend1"] | 0xB6; t.fsctrl1 = json["fsctrl1"] | 0x06;
         t.minPulseUs = json["minPulseUs"] | 0;
+        // pulse capture (src/rf/capture_logic.h): level gate 0 off/1 soft/2 hard, OOK idle end, spike folding
+        t.levelGate = json["levelGate"] | 2;
+        t.idleUs = json["idleUs"] | 0;
+        t.foldHighUs = json["foldHighUs"] | 0xFFFF;
         const uint32_t dur = json["durationMs"] | 60000U;
         if (rf.getScanMode() != ScanMode::FIXED || dur < 5000 || dur > 1800000 ||
             (is868 ? (t.freqMHz < 860 || t.freqMHz > 870) : (t.freqMHz < 430 || t.freqMHz > 436))) {
@@ -1147,7 +1173,7 @@ void LinkraWebServer::setupRoutes() {
         request->send(r);
     });
 
-    // Web asset management — writes only /index.html* and /assets/*, never the DB.
+    // LittleFS contents (diagnostics, read only)
     server.on("/api/fs/list", HTTP_GET, [](AsyncWebServerRequest* request) {
         JsonDocument d;
         JsonArray arr = d["files"].to<JsonArray>();
@@ -1168,67 +1194,6 @@ void LinkraWebServer::setupRoutes() {
         String out; serializeJson(d, out);
         request->send(200, "application/json", out);
     });
-    server.on("/api/fs/delete", HTTP_POST, [](AsyncWebServerRequest* request) {
-        if (!request->hasParam("path")) { AuthHttp::sendError(request, 400, "invalid", "path fehlt"); return; }
-        String p = request->getParam("path")->value();
-        if (!webPathOk(p)) { AuthHttp::sendError(request, 403, "forbidden_path", "Nur /index.html und /assets/* erlaubt"); return; }
-        bool ok = LittleFS.remove(p);
-        if (ok) request->send(200, "application/json", "{\"status\":\"deleted\"}");
-        else AuthHttp::sendError(request, 404, "not_found", "Datei nicht gefunden");
-    });
-    // Upload der Web-UI. Der Datei-Callback läuft VOR der Middleware, prüft
-    // Anmeldung/CSRF und Pfad daher selbst und merkt sich das Ergebnis.
-    server.on("/api/fs/upload", HTTP_POST,
-        [](AsyncWebServerRequest* request) {
-            UploadState* st = (UploadState*)request->_tempObject;
-            const int status = st ? st->status : 400;
-            switch (status) {
-                case 200: request->send(200, "application/json", "{\"status\":\"uploaded\"}"); break;
-                case 401: AuthHttp::sendError(request, 401, "unauthorized", "Anmeldung erforderlich"); break;
-                case 403: AuthHttp::sendError(request, 403, "forbidden_path", "Nur /index.html und /assets/* erlaubt"); break;
-                case 507: AuthHttp::sendError(request, 507, "no_space", "Zu wenig Speicher im Dateisystem"); break;
-                case 0:
-                case 400: AuthHttp::sendError(request, 400, "no_file", "Keine Datei empfangen"); break;
-                default:  AuthHttp::sendError(request, 500, "write_failed", "Schreiben fehlgeschlagen"); break;
-            }
-        },
-        [](AsyncWebServerRequest* request, const String& filename, size_t index,
-           uint8_t* data, size_t len, bool final) {
-            UploadState* st = uploadState(request);
-            if (!st) return;
-            const String p = request->hasParam("path") ? request->getParam("path")->value() : "";
-            if (!index) {
-                if (request->_tempFile) request->_tempFile.close();
-                if (!AuthHttp::requestAuthorized(request)) { st->status = 401; return; }
-                if (!webPathOk(p)) { st->status = 403; return; }
-                const size_t freeBytes = LittleFS.totalBytes() - LittleFS.usedBytes();
-                const size_t reserve = 256 * 1024;   // Platz für SQLite-DB/Journal
-                if (request->contentLength() + reserve > freeBytes) { st->status = 507; return; }
-                request->_tempFile = LittleFS.open(p + ".part", "w", true);
-                if (!request->_tempFile) { st->status = 500; return; }
-                st->status = 0;
-            }
-            if (st->status != 0 || !request->_tempFile) return;
-            if (len && request->_tempFile.write(data, len) != len) {
-                request->_tempFile.close();
-                LittleFS.remove(p + ".part");
-                st->status = 500;
-                return;
-            }
-            if (final) {
-                request->_tempFile.close();
-                const String tmp = p + ".part";
-                bool ok = LittleFS.rename(tmp, p);
-                if (!ok) { LittleFS.remove(p); ok = LittleFS.rename(tmp, p); }
-                if (!ok) LittleFS.remove(tmp);
-                st->status = ok ? 200 : 500;
-                Serial.printf("[FS] Upload %s: %s\n", p.c_str(), ok ? "ok" : "FEHLER");
-            }
-        });
-
-    // Static files: hashed assets are immutable, index must revalidate.
-    // Nur /assets/ statisch; "/" und "/index.html" haben eigene Routen oben.
-    server.serveStatic("/assets/", LittleFS, "/assets/").setCacheControl("public, max-age=31536000, immutable");
     
     // 404 Handler
     server.onNotFound([](AsyncWebServerRequest* request) {
@@ -1255,7 +1220,7 @@ void LinkraWebServer::handleOTA(AsyncWebServerRequest* request, const String& fi
             st->status = 415;
             return;
         }
-        if (Update.isRunning() || UpdateCheck::get().busy()) { st->status = 409; return; }
+        if (Update.isRunning() || UpdateCheck::get().busy() || OtaSession::active()) { st->status = 409; return; }
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
             Update.printError(Serial);
             st->status = 500;

@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
-import { Cpu, Wifi, HardDrive, Power, Upload, FolderUp, AlertTriangle, MemoryStick } from 'lucide-preact'
+import { Cpu, Wifi, HardDrive, Power, Upload, AlertTriangle, MemoryStick } from 'lucide-preact'
 import { Card, PageHead, KV, Progress, Chip } from '../components/ui'
 import { sys, wifi, api, act, toast } from '../lib/store'
-import { ApiError } from '../lib/http'
 import { fmtBytes, fmtDuration } from '../lib/format'
 
 const RESET = { poweron: 'Einschalten', sw: 'Software-Neustart', panic: 'Absturz (Panic)', int_wdt: 'Interrupt-Watchdog', task_wdt: 'Task-Watchdog', wdt: 'Watchdog', brownout: 'Unterspannung', ext: 'Externer Reset', deepsleep: 'Deep Sleep', other: 'USB/JTAG-Reset', unknown: 'unbekannt' }
@@ -17,43 +16,53 @@ export function SystemPage() {
   const reboot = () => confirm('Gateway jetzt neu starten?') && act(api('/api/reboot', { method: 'POST' }), 'Neustart ausgelöst')
   const wifiReset = () => confirm('Gespeicherte WLAN-Zugangsdaten löschen und neu starten? Das Gerät startet danach im Einrichtungsmodus.') && act(api('/api/config/reset', { method: 'POST' }), 'WLAN-Konfiguration gelöscht')
 
-  const uploadWeb = async (fileList) => {
-    const relOf = (f) => (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name
-    // assets first, index.html last: an aborted upload never points at missing files (review 07 H4)
-    const list = [...fileList].filter(f => /(^|\/)(index\.html|assets\/.+)$/.test(f.webkitRelativePath || f.name))
-      .sort((a, b) => (relOf(a) === 'index.html') - (relOf(b) === 'index.html'))
-    if (!list.some(f => relOf(f) === 'index.html')) return toast('Ordner „data“ mit index.html und assets/ wählen', 'bad')
-    const total = list.reduce((sum, f) => sum + f.size, 0)
-    if (s && s.fs_total && total > s.fs_total - s.fs_used + 200000) return toast(`Zu wenig Platz auf dem Gerät (${fmtBytes(total)} nötig)`, 'bad')
-    const keep = new Set()
-    try {
-      for (let i = 0; i < list.length; i++) {
-        const f = list[i], rel = relOf(f), path = '/' + rel
-        keep.add(path)
-        setBusy(`${i + 1}/${list.length}: ${rel}`)
-        const fd = new FormData(); fd.append('file', f, rel)
-        await api(`/api/fs/upload?path=${encodeURIComponent(path)}`, { method: 'POST', body: fd, timeoutMs: 60000 })
-      }
-      // remove assets of the previous build
-      const cur = await api('/api/fs/list')
-      for (const f of cur.files) if (f.path.startsWith('/assets/') && !keep.has(f.path)) await api(`/api/fs/delete?path=${encodeURIComponent(f.path)}`, { method: 'POST' })
-    } catch (e) {
-      setBusy(null)
-      return toast(`Upload fehlgeschlagen: ${e instanceof ApiError ? e.message : e}`, 'bad')
-    }
-    setBusy(null); toast('Weboberfläche aktualisiert – lade neu …', 'ok')
-    setTimeout(() => location.reload(), 1200)
-  }
-
   const uploadFw = async (file) => {
     if (!file) return
     if (!confirm(`Firmware „${file.name}“ (${fmtBytes(file.size)}) flashen? Das Gerät startet danach neu.`)) return
-    const fd = new FormData(); fd.append('firmware', file, file.name)
     setBusy('Firmware wird übertragen …')
-    // large upload over WLAN: long timeout (review 07 H3)
-    try { await api('/api/ota', { method: 'POST', body: fd, timeoutMs: 180000 }); toast('Firmware übertragen, Neustart …', 'ok') }
-    catch (e) { toast(e.message, 'bad') }
-    setBusy(null)
+    try {
+      const img = new Uint8Array(await file.arrayBuffer())
+      if (img[0] !== 0xE9) throw new Error('Das ist keine ESP32-Firmware (firmware.bin).')
+      let st
+      try {
+        st = await api('/api/ota/begin', { json: { size: img.length }, timeoutMs: 15000 })
+      } catch (e) {
+        if (e.status !== 404) throw e
+        // firmware before 0.8.1: one request (no resume)
+        const fd = new FormData(); fd.append('firmware', file, file.name)
+        await api('/api/ota', { method: 'POST', body: fd, timeoutMs: 180000 })
+        toast('Firmware übertragen, Neustart …', 'ok')
+        return
+      }
+      // chunks (size from the device); a broken connection repeats only the chunk in flight
+      const chunk = st.chunkMax || 32768
+      let off = st.offset || 0, fails = 0
+      while (off < img.length) {
+        try {
+          st = await api(`/api/ota/chunk?offset=${off}`, {
+            method: 'POST', body: img.slice(off, off + chunk), headers: { 'Content-Type': 'application/octet-stream' }, timeoutMs: 30000,
+          })
+          off = st.offset
+          fails = 0
+        } catch (e) {
+          if (++fails > 15) throw e
+          await new Promise(r => setTimeout(r, Math.min(2000 * fails, 10000)))
+          try {
+            st = await api('/api/ota/status', { timeoutMs: 8000 })
+            if (!st.active) st = await api('/api/ota/begin', { json: { size: img.length }, timeoutMs: 15000 })
+            off = st.offset
+          } catch { }
+        }
+        setBusy(`Firmware wird übertragen … ${Math.floor(off * 100 / img.length)} %`)
+      }
+      setBusy('Firmware wird geprüft …')
+      await api('/api/ota/finish', { method: 'POST', timeoutMs: 60000 })
+      toast('Firmware übertragen und geprüft, Neustart …', 'ok')
+    } catch (e) {
+      toast(e.message, 'bad')
+    } finally {
+      setBusy(null)
+    }
   }
 
   return (
@@ -109,15 +118,10 @@ export function SystemPage() {
               <Upload class="w-6 h-6 mx-auto mb-2 text-accent" /><div class="font-medium">firmware.bin wählen</div>
             </label>
           )}
+          {busy && <div class="text-xs text-accent mt-2">{busy}</div>}
         </Card>
-        <Card title="Weboberfläche" icon={HardDrive}>
-          <label class="block border-2 border-dashed border-line rounded-xl p-5 text-center cursor-pointer hover:border-accent mb-3">
-            <input type="file" class="sr-only" webkitdirectory directory multiple disabled={!!busy} onChange={e => uploadWeb(e.target.files)} />
-            <FolderUp class="w-6 h-6 mx-auto mb-2 text-accent" />
-            <div class="font-medium">Build-Ordner „data“ hochladen</div>
-            <div class="text-xs text-muted mt-1">Ersetzt nur index.html und assets/ – Gerätedatenbank und Einstellungen bleiben erhalten.</div>
-          </label>
-          {busy && <div class="text-xs text-accent mb-2">{busy}</div>}
+        <Card title="Dateisystem" icon={HardDrive}>
+          <div class="text-[12.5px] text-muted mb-3">Die Weboberfläche ist Teil der Firmware (Build <span class="font-mono">{s?.ui_build || '—'}</span>) und wird mit jedem Firmware-Update erneuert. Im Dateisystem liegen nur Gerätedatenbank und Einstellungen.</div>
           <div class="max-h-48 overflow-auto">
             <table class="tbl"><tbody>
               {(files?.files || []).map(f => <tr key={f.path}><td class="font-mono text-xs">{f.path}</td><td class="text-right num text-xs">{fmtBytes(f.size)}</td></tr>)}

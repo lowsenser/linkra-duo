@@ -1,0 +1,130 @@
+{
+ "label": "neu-0.8.1 (RF-Umbau, ohne Rauschsperre)",
+ "firmware": "0.8.1-beta 52a9842",
+ "minutes": 41.2,
+ "baseline_0.8.1_serial_55min": {
+  "ook433-92 Nexus": 1,
+  "fsk868": 0,
+  "wmbus": 761
+ },
+ "profiles": [
+  {
+   "id": "ook433-92",
+   "visits": 45,
+   "activeMs": 2029046,
+   "decodes": 13,
+   "unparsed": 33
+  },
+  {
+   "id": "fsk868-17k",
+   "visits": 50,
+   "activeMs": 1254965,
+   "decodes": 12,
+   "unparsed": 447
+  },
+  {
+   "id": "fsk868-8k",
+   "visits": 5,
+   "activeMs": 30155,
+   "decodes": 0,
+   "unparsed": 1
+  },
+  {
+   "id": "fsk868-38k",
+   "visits": 20,
+   "activeMs": 301643,
+   "decodes": 4,
+   "unparsed": 4295
+  },
+  {
+   "id": "ook868",
+   "visits": 5,
+   "activeMs": 30550,
+   "decodes": 0,
+   "unparsed": 0
+  },
+  {
+   "id": "wmbus-t1c1",
+   "visits": 20,
+   "activeMs": 900920,
+   "decodes": 841,
+   "unparsed": 264
+  },
+  {
+   "id": "ook433-42",
+   "visits": 45,
+   "activeMs": 489191,
+   "decodes": 0,
+   "unparsed": 3
+  }
+ ],
+ "modules": {
+  "433": {
+   "decoded": 13,
+   "undecoded": 35,
+   "queueDrops": 0,
+   "queueHigh": 2,
+   "rmt": {
+    "frames": 25938,
+    "accepted": 49,
+    "tooShort": 10170,
+    "belowLevel": 15719,
+    "aborted": 0,
+    "overflow": 0,
+    "rearms": 0
+   },
+   "maxLoopUs": 7897,
+   "decoder": [
+    {
+     "n": 19,
+     "avgUs": 37856,
+     "maxUs": 56567
+    },
+    {
+     "n": 9,
+     "avgUs": 152414,
+     "maxUs": 313910
+    },
+    {
+     "n": 22,
+     "avgUs": 657236,
+     "maxUs": 1037588
+    }
+   ]
+  },
+  "868": {
+   "decoded": 857,
+   "undecoded": 4391,
+   "queueDrops": 42,
+   "queueHigh": 40,
+   "rmt": {
+    "frames": 8424,
+    "accepted": 4447,
+    "tooShort": 3642,
+    "belowLevel": 225,
+    "aborted": 0,
+    "overflow": 0,
+    "rearms": 0
+   },
+   "maxLoopUs": 5986,
+   "decoder": [
+    {
+     "n": 4605,
+     "avgUs": 19212,
+     "maxUs": 258189
+    },
+    {
+     "n": 139,
+     "avgUs": 49870,
+     "maxUs": 168084
+    },
+    {
+     "n": 13,
+     "avgUs": 167562,
+     "maxUs": 246460
+    }
+   ]
+  }
+ },
+ "heap_internal_min": 92624
+}

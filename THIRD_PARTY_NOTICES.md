@@ -17,7 +17,7 @@ Die Lizenzangaben wurden in den Paketen selbst nachgesehen (`LICENSE`-Datei,
 | Komponente | Version / Stand | Lizenz | Quelle | Pfad im Repo |
 |---|---|---|---|---|
 | **rtl_433** (Decoder, Bit-/Pulsverarbeitung) | Decoder auf Upstream-Stand `f0a8156`, angepasst | GPL-2.0-or-later (Dateiköpfe: „either version 2 of the License, or (at your option) any later version“) | https://github.com/merbanan/rtl_433 | `lib/rtl_433_ESP_433/src/rtl_433/`, `lib/rtl_433_ESP_433/include/` |
-| **rtl_433_ESP** (ESP32-Portierung) | Basis 0.5.0, für zwei CC1101 und Linkra angepasst | GPL-3.0 laut `library.json` und Upstream-`LICENSE`; einzelne Dateiköpfe nennen LGPL-3.0-or-later | https://github.com/NorthernMan54/rtl_433_ESP | `lib/rtl_433_ESP_433/src/*.cpp/.h`, `patches/rtl_433_ESP_dual_spi.h` |
+| **rtl_433_ESP** (ESP32-Portierung) | Basis 0.5.0, für zwei CC1101 und Linkra angepasst | GPL-3.0 laut `library.json` und Upstream-`LICENSE`; einzelne Dateiköpfe nennen LGPL-3.0-or-later | https://github.com/NorthernMan54/rtl_433_ESP | `lib/rtl_433_ESP_433/src/*.cpp/.h` |
 
 rtl_433 (GPL-2.0-or-later) wird hier unter GPL-3.0 weitergegeben, wie es die
 „or any later version“-Klausel erlaubt. Die Linkra-Änderungen an beiden Komponenten

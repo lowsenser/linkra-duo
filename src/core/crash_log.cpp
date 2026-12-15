@@ -18,8 +18,10 @@ struct Record {
 };
 RTC_NOINIT_ATTR Record rec;
 
-// Runs in panic context: plain memory writes only.
-void onPanic(arduino_panic_info_t* info, void*) {
+// Runs in panic context: plain memory writes only, and in IRAM – a panic during a flash
+// operation (cache off) must not execute flash code, or the handler itself hangs and the
+// interrupt watchdog resets without a record or core dump (int_wdt 26.11.2026).
+void IRAM_ATTR onPanic(arduino_panic_info_t* info, void*) {
     rec.magic = kMagic;
     rec.bootsSince = 0;
     rec.core = info->core;

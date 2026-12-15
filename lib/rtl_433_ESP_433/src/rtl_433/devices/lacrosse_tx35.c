@@ -95,6 +95,8 @@ static int lacrosse_it(r_device *decoder, bitbuffer_t *bitbuffer, int device29or
         // no preamble detected, move to the next row
         if (start_pos >= bitbuffer->bits_per_row[row])
             continue; // DECODE_ABORT_EARLY
+        if (start_pos + 20 + 40 > bitbuffer->bits_per_row[row])
+            continue; // LINKRA: cut off, the missing bits would be read as zeros (DECODE_ABORT_LENGTH)
         decoder_logf(decoder, 1, __func__, "LaCrosse TX29/35 detected, buffer is %d bits length, device is TX%d", bitbuffer->bits_per_row[row], device29or35);
         // remove preamble and keep only five octets
         uint8_t b[5];

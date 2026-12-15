@@ -9,13 +9,13 @@
 > telegrams, decodes them with a port of [rtl_433](https://github.com/merbanan/rtl_433)
 > (377 decoders) and Wireless M-Bus (T1/C1, incl. unencrypted Techem meters), keeps a
 > device database (SQLite on LittleFS), shows everything in a Preact web UI and publishes
-> released devices to Home Assistant via MQTT auto-discovery. Status: **beta (0.6.0-beta)**,
+> released devices to Home Assistant via MQTT auto-discovery. Status: **beta (0.8.1-beta)**,
 > breadboard hardware, web UI and API protected by login with optional TOTP 2FA.
 > Documentation is in German.
 > **Only receive and forward your own devices** – listening to other people's radio
 > traffic may be illegal where you live.
 
-**Status:** Firmware `0.6.0-beta`, Hardware-Revision A0.1 (Breadboard). Das Projekt ist in
+**Status:** Firmware `0.8.1-beta`, Hardware-Revision A0.1 (Breadboard). Das Projekt ist in
 aktiver Entwicklung und **nicht** für den produktiven Einsatz gedacht – siehe
 [Bekannte Einschränkungen](#bekannte-einschränkungen).
 
@@ -26,15 +26,16 @@ Fernbedienungen und Verbrauchszählern empfängt, dekodiert und im Heimnetz bere
 lokal, ohne Cloud. Zwei getrennte Funkmodule hören gleichzeitig auf 433 MHz (OOK/FSK)
 und 868 MHz (FSK, wM-Bus).
 
-## Funktionen (Stand 0.8.0-beta)
+## Funktionen (Stand 0.8.1-beta)
 
 | Bereich | Stand |
 |---|---|
-| 433-MHz-Empfang | CC1101 #1, OOK/FSK, Erfassung per RMT-Hardware, Störpulsfilter, Empfangsprofile mit Rotation (433,92 / 433,42 MHz u. a.) |
+| 433-MHz-Empfang | CC1101 #1, im Normalbetrieb OOK: Hauptprofil 433,92 MHz mit 162 kHz Filterbreite, dazwischen kurz 203 kHz und 433,42 MHz (Somfy); FSK nur als Testprofil |
 | 868-MHz-Empfang | CC1101 #2, FSK (8/17/38 kbit/s) und OOK, Empfangsprofile mit Rotation |
+| Erfassung | Beide Module mit demselben Treiber und derselben Pulserfassung (RMT-Hardware, OOK nach Ruhepause, FSK nach Pegel mit Vorlauf), gemeinsamer rtl_433-Decoder mit fairer Bedienung beider Bänder |
 | Decoder | rtl_433-Portierung mit 377 Decodern (Upstream-Stand `f0a8156`) |
 | Wireless M-Bus | T1/C1 (Frame A/B, CRC), Techem FHKV III, MK Radio 3/4, Compact V, Vario 451, TSD2 – nur **unverschlüsselte** Telegramme |
-| Gerätedatenbank | SQLite auf LittleFS; neue Geräte erst nach zweitem Empfang innerhalb 15 min (Phantom-Filter); Reparatur beschädigter Datenbanken |
+| Gerätedatenbank | SQLite auf LittleFS; neue Geräte erst nach zweitem Empfang innerhalb 15 min (Phantom-Filter, Wiederholungen derselben Aussendung zählen nicht); Reparatur beschädigter Datenbanken |
 | Weboberfläche | Preact + Tailwind: Übersicht, Live-Ansicht, Geräte, Funk/Profile, MQTT, System, Standard- und Expertenmodus |
 | Home Assistant | MQTT mit Auto-Discovery, nur vom Nutzer freigegebene Geräte (Temperatur, Feuchte, Batterie, Signalstärke, zuletzt gesehen) |
 | Updates | Firmware übers Netz mit automatischem Rollback; tägliche Prüfung auf neue Releases auf GitHub (abschaltbar), Installation mit einem Klick inkl. SHA-256-Prüfung, auch als Update-Entität in Home Assistant |
@@ -48,8 +49,8 @@ und 868 MHz (FSK, wM-Bus).
 - **Setup-Hotspot:** Scheitert die WLAN-Verbindung, startet der Hotspot `Linkra-Duo-Setup`
   (WPA2, Passwort pro Gerät, steht im seriellen Log; Web-UI unter `http://192.168.4.1`).
 - **Firmware-Updates** laufen über das Netz mit automatischem Rollback (Weboberfläche,
-  Update von GitHub oder `scripts/ota_update.py`). Ein Update von GitHub erneuert nur die
-  Firmware, nicht die Weboberfläche (die liegt im Dateisystem, siehe `deploy_web.py`).
+  Update von GitHub oder `scripts/ota_update.py`). Die Weboberfläche ist in die Firmware
+  eingebettet und wird mit jedem Update erneuert.
   Geräte mit 0.6.x ziehen einmalig per USB auf die OTA-Aufteilung um (siehe
   [`docs/FLASHING.md`](docs/FLASHING.md), Abschnitt 6).
 - **Update-Prüfung:** Das Gerät fragt einmal täglich die Release-Liste auf GitHub ab
@@ -60,6 +61,10 @@ und 868 MHz (FSK, wM-Bus).
 - **Nur Breadboard-Hardware:** Die Umgebung `linkra-s3-pcb` ist nicht gepflegt und baut
   derzeit nicht.
 - Verschlüsselte wM-Bus-Telegramme (AES, Mode 5/7) werden nicht entschlüsselt.
+- **Reifendrucksensoren (TPMS):** Decoder sind enthalten, die meisten Sensoren senden aber in
+  FSK. Auf 433 MHz läuft im Normalbetrieb nur OOK, sie werden daher meist nicht empfangen.
+- Jedes Modul empfängt immer nur ein Profil. Während eines Nebenprofils gehen Sendungen des
+  Hauptprofils verloren.
 
 ## Rechtlicher Hinweis
 
@@ -74,12 +79,13 @@ deine eigenen Geräte gespeichert und weitergeleitet werden. Dies ist keine Rech
 | Bauteil | Typ |
 |---|---|
 | Mikrocontroller | ESP32-S3 DevKitC-1 **N16R8** (16 MB Flash, 8 MB Octal-PSRAM) |
-| Funkmodul 433 MHz | CC1101, z. B. EBYTE **E07-400MBL-01** (433-MHz-Variante), OOK |
-| Funkmodul 868 MHz | CC1101-Modul für 868 MHz, FSK |
+| Funkmodul 433 MHz | CC1101, EBYTE **E07-400MBL-01** (433-MHz-Variante) |
+| Funkmodul 868 MHz | CC1101, EBYTE **E07-900MBL-01** (868/915-MHz-Variante) |
 | Antennen | je eine passende Antenne für 433 bzw. 868 MHz |
 
-Datenblatt und Handbuch des E07-400MBL-01 gibt es beim Hersteller:
-<https://www.cdebyte.com/> (Produktsuche „E07-400MBL-01“). Das Handbuch ist aus
+Datenblatt und Handbuch der E07-x00MBL-01 gibt es beim Hersteller:
+<https://www.cdebyte.com/> (Produktsuche „E07-400MBL-01“ bzw. „E07-900MBL-01“). Beide Module
+werden nach demselben Schema angeschlossen. Das Handbuch ist aus
 urheberrechtlichen Gründen nicht im Repository enthalten.
 
 ### Pinbelegung (Breadboard, `platformio.ini` / `config/hardware_breadboard.h`)
@@ -90,19 +96,27 @@ Beide Module haben einen **eigenen** SPI-Bus.
 |---|---|---|
 | CSn | GPIO 4 | GPIO 10 |
 | SCK | GPIO 12 | GPIO 18 |
-| MISO | GPIO 13 | GPIO 7 |
+| MISO | GPIO 14 | GPIO 9 |
 | MOSI | GPIO 11 | GPIO 17 |
-| GDO0 (Daten/Interrupt) | GPIO 3 | GPIO 6 |
+| GDO0 (Daten/Interrupt) | GPIO 3 | GPIO 5 |
 | VCC / GND | 3,3 V / GND | 3,3 V / GND |
 
-Hinweis zum E07-400MBL-01: Pin 6 (GDO2) läuft über den STM8 des Moduls und ist nicht
-nutzbar; verwendet wird **Pin 7 (GDO0)**. Die LED-Pins 35–37 in `hardware_breadboard.h`
+> [!IMPORTANT]
+> **Ab 0.8.1 geänderte Pins:** 433 MISO GPIO 13 → **14**, 868 GDO0 GPIO 6 → **5**,
+> 868 MISO GPIO 7 → **9**. Bestehende Aufbauten vor dem Update umstecken, sonst wird kein
+> Funkmodul richtig erkannt. Beim Zurückgehen auf eine ältere Version gilt die alte Belegung.
+
+Die Antennen nicht vertauschen: 433-MHz-Antenne an die E07-400MBL-01, 868-MHz-Antenne an die
+E07-900MBL-01.
+
+Hinweis zu den E07-x00MBL-01: Pin 6 der Stiftleiste (GDO2) läuft über den STM8 des Moduls und
+liefert dort kein Signal; Linkra braucht nur **Pin 7 (GDO0)**. Die LED-Pins 35–37 in `hardware_breadboard.h`
 kollidieren beim N16R8 mit dem Octal-PSRAM und werden nicht benutzt.
 
 ## Bauen
 
 Voraussetzungen: [PlatformIO Core](https://platformio.org/) (CLI oder VS-Code-Erweiterung),
-Node.js ≥ 18, Python ≥ 3.9.
+Node.js ≥ 18, Python 3.10–3.13.
 
 ```bash
 # 1. WLAN-Zugangsdaten
@@ -123,15 +137,13 @@ python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
 
 ```bash
 # Web
-node --test web/tests
+cd web && npm test && cd ..
 
 # Host-Tests der Firmware-Logik (ASan/UBSan)
-c++ -std=c++17 -fsanitize=address,undefined -I src tests/wmbus_test.cpp src/rf/wmbus.cpp -o /tmp/wmbus_test && /tmp/wmbus_test
-c++ -std=c++17 -fsanitize=address,undefined tests/rf_event_gate_test.cpp -o /tmp/gate_test && /tmp/gate_test
-c++ -std=c++17 -fsanitize=address,undefined -I .pio/libdeps/linkra-s3-breadboard/ArduinoJson/src \
-    tests/ha_discovery_test.cpp src/integration/ha_discovery.cpp -o /tmp/ha_test && /tmp/ha_test
-c++ -std=c++17 -fsanitize=address,undefined -I .pio/libdeps/linkra-s3-breadboard/ArduinoJson/src \
-    tests/update_logic_test.cpp src/core/update_logic.cpp -o /tmp/upd_test && /tmp/upd_test
+scripts/run_tests.sh host
+
+# Host- und Web-Tests zusammen
+scripts/run_tests.sh
 ```
 
 ## Flashen und Web-Deploy
@@ -147,10 +159,10 @@ Kurzfassung (Details, Erstinstallation und Wiederherstellung in
 ```bash
 # Firmware über das Netz (OTA mit automatischem Rollback):
 python3 scripts/ota_update.py linkra-duo.local
-
-# Weboberfläche über das Netz (lässt Datenbank und Einstellungen unberührt):
-LINKRA_HOST=linkra-duo.local python3 scripts/deploy_web.py
 ```
+
+Die Weboberfläche ist in die Firmware eingebettet (`scripts/embed_web.py`), ein eigener
+Upload entfällt.
 
 Nach dem Start ist das Gerät unter `http://linkra-duo.local` (mDNS) bzw. der vom Router
 vergebenen IP erreichbar.
@@ -191,19 +203,18 @@ Details: [`docs/auth-api.md`](docs/auth-api.md).
 ```
 ├── src/                 Firmware (Arduino auf ESP-IDF, PlatformIO)
 │   ├── core/            Start, Event-Bus, Konfiguration, Version
-│   ├── rf/              Funk: CC1101-Verwaltung, Empfangsprofile, 433-RMT-Erfassung, wM-Bus
+│   ├── rf/              Funk: CC1101-Treiber, Pulserfassung, Pipeline, Profile, wM-Bus, Suchlauf
 │   ├── storage/         Gerätedatenbank (SQLite auf LittleFS)
 │   ├── integration/     MQTT und Home-Assistant-Discovery
 │   ├── network/         WLAN, Webserver, REST-API, SSE
 │   └── hardware/        LEDs, SPI
-├── lib/rtl_433_ESP_433/ angepasste rtl_433_ESP-Portierung mit rtl_433-Decodern
-├── patches/             Entwurf einer Dual-CC1101-Erweiterung (derzeit nicht eingebunden)
+├── lib/rtl_433_ESP_433/ rtl_433-Decoder (aus rtl_433_ESP, nur noch Decoder)
 ├── config/              Pinbelegung je Hardware, secrets.example.h
 ├── partitions/          Partitionstabelle (16 MB)
 ├── web/                 Weboberfläche (Vite + Preact + Tailwind), Tests in web/tests
-├── data/                gebaute Weboberfläche (wird per scripts/deploy_web.py hochgeladen)
+├── data/                gebaute Weboberfläche (wird beim Firmware-Build eingebettet)
 ├── tests/               Host-Tests (C++)
-├── scripts/             ota_update.py, deploy_web.py, migrate_partitions.py, build_web.py, tune_matrix.py
+├── scripts/             ota_update.py, embed_web.py, migrate_partitions.py, build_web.py, tune_matrix.py
 ├── docs/                FLASHING.md, auth-api.md, Prüfbericht, Archiv
 └── assets/brand/        Logos
 ```

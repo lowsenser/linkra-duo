@@ -7,6 +7,7 @@ name: Release
 # are offered pre-releases, devices on a final version only final releases.
 #
 # Release builds contain no WiFi credentials (secrets.example.h); devices keep theirs in NVS.
+# The web UI is built fresh from web/ and embedded into firmware.bin (scripts/embed_web.py).
 
 on:
   push:
@@ -38,6 +39,14 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME passt nicht zu LINKRA_FW_VERSION $V"
             exit 1
           fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Weboberfläche frisch bauen (wird in die Firmware eingebettet)
+        working-directory: web
+        run: npm ci && npm run build
       - name: Dummy-secrets.h aus der Vorlage
         run: cp config/secrets.example.h config/secrets.h
       - name: Bauen

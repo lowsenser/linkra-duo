@@ -90,7 +90,9 @@ static int infactory_decode(r_device *decoder, bitbuffer_t *bitbuffer)
     int temp_raw    = (b[2] << 4) | (b[3] >> 4);
     int humidity    = (b[3] & 0x0F) * 10 + (b[4] >> 4); // BCD, 'A0'=100%rH
 
-    if (humidity > 100) {
+    // LINKRA: BCD digits must be 0-9, only 'A0' (100 %) is allowed beyond. Other 40/42-bit
+    // sensors (e.g. Conrad S3318P) pass the CRC-4 as well, but with a humidity like '2A'.
+    if ((b[4] >> 4) > 9 || (b[3] & 0x0F) > 10 || humidity > 100) {
         return DECODE_FAIL_SANITY;
     }
 

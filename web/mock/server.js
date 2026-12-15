@@ -269,7 +269,7 @@ function rfOverview() {
 }
 
 const system = () => ({
-  version: '0.6.0-beta (Mock)', hardware: 'A0.1', build: 'Nov 24 2026 12:00:00', idf: 'v5.1.4', uptime: Math.round((Date.now() - BOOT) / 1000), uptime_ms: Date.now() - BOOT,
+  version: '0.8.1-beta (Mock)', hardware: 'A0.1', build: 'Nov 24 2026 12:00:00', idf: 'v5.1.4', uptime: Math.round((Date.now() - BOOT) / 1000), uptime_ms: Date.now() - BOOT,
   epoch_ms: auth.timeSynced ? Date.now() : 0, free_heap: 81234, min_heap: 60211, max_alloc: 45000, heap_total: 327680, psram_total: 8388608, psram_free: 7900000,
   chip: 'ESP32-S3', chip_rev: 2, cores: 2, cpu_mhz: 240, temp_c: 41.5, flash_size: 16777216, sketch_size: 1900000, sketch_free: 4000000,
   fs_total: 1441792, fs_used: 380000, partition: 'factory', partition_size: 6291456, ota_possible: false, reset_reason: 'poweron', clients: 0, has_config: true,
@@ -296,7 +296,6 @@ async function dataRoute(req, res, url, b) {
   if (m === 'POST' && p === '/api/mqtt/device') { const r = db.get(b.device_key); if (!r) return fail(res, 404, 'not_found', 'Gerät nicht gespeichert'); r.mqtt_enabled = b.enabled ? 1 : 0; return send(res, 200, { ok: true }) }
   if (m === 'GET' && p === '/api/fs/list') return send(res, 200, { files: [{ path: '/index.html', size: 1350 }, { path: '/assets/index.js', size: 86000 }, { path: '/devices.db', size: 24576 }] })
   if (m === 'GET' && p === '/api/wifi/scan') { await new Promise(r => setTimeout(r, 1500)); return send(res, 200, { networks: [{ ssid: 'Heimnetz', rssi: -55, channel: 6, secure: true }, { ssid: 'Nachbar', rssi: -81, channel: 11, secure: true }] }) }
-  if (m === 'POST' && (p === '/api/fs/upload' || p === '/api/fs/delete')) return send(res, 200, { ok: true })
   if (m === 'POST' && p === '/api/ota') return fail(res, 500, 'update_failed', 'OTA im Mock nicht möglich')
   if (m === 'POST' && (p === '/api/reboot' || p === '/api/config/reset' || p === '/api/wifi/settings/connect')) return send(res, 200, { ok: true })
   return fail(res, 404, 'not_found', 'Unbekannte Route (Mock)')

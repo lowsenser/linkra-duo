@@ -1,0 +1,95 @@
+{
+ "label": "rauschsperre (433 Schwelle +6 dB)",
+ "firmware": "0.8.1-beta 8256186",
+ "minutes": 24.2,
+ "profiles": [
+  {
+   "id": "ook433-92",
+   "visits": 28,
+   "activeMs": 1257907,
+   "decodes": 2,
+   "unparsed": 13
+  },
+  {
+   "id": "fsk868-17k",
+   "visits": 31,
+   "activeMs": 775669,
+   "decodes": 9,
+   "unparsed": 392
+  },
+  {
+   "id": "fsk868-8k",
+   "visits": 3,
+   "activeMs": 18021,
+   "decodes": 0,
+   "unparsed": 0
+  },
+  {
+   "id": "fsk868-38k",
+   "visits": 13,
+   "activeMs": 180700,
+   "decodes": 5,
+   "unparsed": 497
+  },
+  {
+   "id": "ook868",
+   "visits": 3,
+   "activeMs": 18019,
+   "decodes": 0,
+   "unparsed": 2
+  },
+  {
+   "id": "wmbus-t1c1",
+   "visits": 12,
+   "activeMs": 540282,
+   "decodes": 556,
+   "unparsed": 193
+  },
+  {
+   "id": "ook433-42",
+   "visits": 27,
+   "activeMs": 274788,
+   "decodes": 0,
+   "unparsed": 0
+  }
+ ],
+ "modules": {
+  "433": {
+   "decoded": 1,
+   "undecoded": 13,
+   "queueDrops": 0,
+   "queueHigh": 0,
+   "noiseFloor": -96,
+   "threshold": -90,
+   "rmt": {
+    "frames": 4000,
+    "accepted": 14,
+    "tooShort": 1945,
+    "belowLevel": 2041,
+    "aborted": 0,
+    "overflow": 0,
+    "rearms": 0
+   },
+   "squelchDb": 0
+  },
+  "868": {
+   "decoded": 555,
+   "undecoded": 766,
+   "queueDrops": 0,
+   "queueHigh": 20,
+   "noiseFloor": -102,
+   "threshold": -94,
+   "rmt": {
+    "frames": 2074,
+    "accepted": 779,
+    "tooShort": 1085,
+    "belowLevel": 81,
+    "aborted": 0,
+    "overflow": 0,
+    "rearms": 0
+   },
+   "squelchDb": 2
+  }
+ },
+ "heap_internal_min": 101556
+}

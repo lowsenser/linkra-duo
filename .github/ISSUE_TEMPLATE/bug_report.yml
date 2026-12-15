@@ -16,7 +16,7 @@ body:
     attributes:
       label: Firmware-Version / Firmware version
       description: Steht unter „System“ in der Weboberfläche. / Shown on the "System" page.
-      placeholder: 0.6.0-beta
+      placeholder: 0.8.1-beta
     validations:
       required: true
   - type: dropdown

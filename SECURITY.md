@@ -7,14 +7,14 @@ neuesten Stand des Hauptzweigs.
 
 | Version | Unterstützt |
 |---|---|
-| 0.6.x-beta | ja |
-| < 0.6 | nein |
+| 0.8.x-beta | ja |
+| < 0.8 | nein |
 
 ## Bekannte Einschränkungen (Beta)
 
 Web-UI und API sind durch Anmeldung (optional mit 2FA, siehe `docs/auth-api.md`)
-geschützt, laufen aber über unverschlüsseltes HTTP im Heimnetz. Der Setup-Hotspot ist
-offen und Firmware-Abbilder werden nicht signiert. Diese Punkte sind bekannt und müssen nicht gemeldet werden. Betreibe das Gerät
+geschützt, laufen aber über unverschlüsseltes HTTP im Heimnetz. Firmware-Abbilder werden
+nicht signiert (nur SHA-256-Prüfsumme). Diese Punkte sind bekannt und müssen nicht gemeldet werden. Betreibe das Gerät
 nur in einem vertrauenswürdigen Netz und nicht aus dem Internet erreichbar.
 
 ## Sicherheitslücke melden

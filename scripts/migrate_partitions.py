@@ -71,7 +71,7 @@ def cmd_backup():
 
 
 def web_files():
-    """index.html + assets from data/, stored like scripts/deploy_web.py does."""
+    """index.html + assets from data/ (only for 0.7.x/0.8.0; since 0.8.1 the UI is embedded in the firmware)."""
     import gzip
     root = ROOT / "data"
     out = [("/assets", None)]

@@ -45,3 +45,6 @@ Thumbs.db
 
 # Migrations-/Hilfsdateien
 build/
+
+# generiert aus data/ (scripts/embed_web.py)
+src/network/web_ui_data.cpp

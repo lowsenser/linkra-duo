@@ -25,6 +25,7 @@
 
 #include "signalDecoder.h"
 #include <climits>
+#include <esp_timer.h>
 
 /*----------------------------- Signal Classification ----------------------------*/
 
@@ -185,8 +186,13 @@ int rtlVerbose = 0;
 r_cfg_t g_cfg; // Global config object
 
 TaskHandle_t rtl_433_DecoderHandle;
-static QueueHandle_t rtl_433_Queue;      // 433 MHz pulse trains
-static QueueHandle_t rtl_433_Queue868;   // LINKRA: 868 MHz lane, served first so 433 noise can't starve it
+// LINKRA: one lane per radio; the decoder task serves them alternately (fair), so
+// neither band can starve the other. Items carry the train and its metadata.
+struct RxTrain { pulse_data_t* p; RxMeta m; };
+static QueueHandle_t rtl_433_Lane[2];   // [0] = 433 radio, [1] = 868 radio
+static DecoderCallback linkraCallback = nullptr;
+static RxMeta linkraMeta;                // metadata of the train being decoded (decoder task only)
+LinkraUnparsed linkraUnparsed = {};
 volatile uint32_t linkraQueueDrops433 = 0, linkraQueueDrops868 = 0;
 // LINKRA: decoder timing per lane [0=433,1=868] and train size bucket
 // [0: <64 pulses, 1: <256, 2: >=256]: count, total us, max us
@@ -196,6 +202,7 @@ volatile uint32_t linkraQueueHigh[2];
 #define LINKRA_PROF_N 400
 static uint32_t *linkraProfUs, *linkraProfN, *linkraProfMax;   // PSRAM
 extern "C" uint32_t linkra_micros(void) { return (uint32_t)micros(); }
+extern "C" unsigned long rtl_433_millis(void) { return (unsigned long)(esp_timer_get_time() / 1000); }   // r_api.c time_ms
 extern "C" void linkra_dec_prof(int protocol, uint32_t us) {
   if (protocol < 0 || protocol >= LINKRA_PROF_N) return;
   if (!linkraProfUs) {
@@ -227,14 +234,6 @@ String linkraDecoderProfile(int top) {
   }
   return out + "]";
 }
-
-// LINKRA DUO: Flag to indicate current signal source band (set by decoder task)
-// Read by callback to route decoded signals to correct module handler
-volatile bool currentSignalIs868 = false;
-volatile uint32_t currentSignalProfileTag = 0; // LINKRA: receive profile of the train being decoded
-volatile int currentSignalFreqEst = 0x7FFF;   // LINKRA: FREQEST of the train (0x7FFF = n/a)
-volatile float currentSignalNoise = 0;
-volatile int currentSignalSource = 0;          // LINKRA: 0 = GPIO-ISR capture, 1 = RMT capture         // LINKRA: noise floor when the train was captured
 
 // ---- LINKRA: raw capture rings (PSRAM) ----
 // Ring 0 keeps the latest undecoded trains. Ring 1 keeps only strong ones
@@ -815,8 +814,8 @@ void rtlSetup() {
     logprintfLn(LOG_DEBUG, "Pre xQueueCreate heap %d", ESP.getFreeHeap());
 #endif
     // LINKRA: 40 slots (pointers; trains live in PSRAM) absorb bursts of long trains
-    rtl_433_Queue = xQueueCreate(40, sizeof(pulse_data_t*));
-    rtl_433_Queue868 = xQueueCreate(40, sizeof(pulse_data_t*));
+    rtl_433_Lane[0] = xQueueCreate(40, sizeof(RxTrain));
+    rtl_433_Lane[1] = xQueueCreate(40, sizeof(RxTrain));
 
 #ifdef MEMORY_DEBUG
     logprintfLn(LOG_DEBUG, "Pre xTaskCreatePinnedToCore heap %d",
@@ -828,7 +827,7 @@ void rtlSetup() {
 
     xTaskCreatePinnedToCore(
         rtl_433_DecoderTask, /* Function to implement the task */
-        "rtl_433_DecoderTask", /* Name of the task */
+        "rfDecoder", /* Name of the task (<= 15 chars, Supervisor list) */
         rtl_433_Decoder_Stack, /* Stack size in bytes */
         NULL, /* Task input parameter */
         rtl_433_Decoder_Priority, /* Priority of the task (set lower than core task) */
@@ -854,87 +853,63 @@ void _setDebug(int debug) {
 
 // ---------------------------------------------------------------------------------------------------------
 
+// Breadcrumb hook (Linkra src/core/breadcrumb.cpp): slot 2 = rfDecoder; steps
+// 1 wait, 27 dec.run (arg = pulses), 28 dec.callback. Weak: optional.
+extern "C" void linkraCrumb(uint8_t slot, uint8_t step, uint32_t arg) __attribute__((weak));
+static inline void crumb(uint8_t step, uint32_t arg) { if (linkraCrumb) linkraCrumb(2, step, arg); }
+
 void rtl_433_DecoderTask(void* pvParameters) {
   pulse_data_t* rtl_pulses = nullptr;
+  int nextLane = 0;
   for (;;) {
-    // logprintfLn(LOG_DEBUG, "rtl_433_DecoderTask awaiting signal");
-    // LINKRA: 868 lane first, then 433 (short timeout keeps the 868 lane responsive)
-    if (xQueueReceive(rtl_433_Queue868, &rtl_pulses, 0) != pdTRUE &&
-        xQueueReceive(rtl_433_Queue, &rtl_pulses, pdMS_TO_TICKS(5)) != pdTRUE)
+    // One notification per queued train (decoderSubmit); lanes served alternately.
+    crumb(1, 0);
+    ulTaskNotifyTake(pdFALSE, portMAX_DELAY);
+    RxTrain item;
+    if (xQueueReceive(rtl_433_Lane[nextLane], &item, 0) != pdTRUE &&
+        xQueueReceive(rtl_433_Lane[nextLane ^ 1], &item, 0) != pdTRUE)
       continue;
-    // logprintfLn(LOG_DEBUG, "rtl_433_DecoderTask signal received");
-#ifdef MEMORY_DEBUG
-    uint32_t signalProcessingStart = micros();
-#endif
-
-#ifdef RAW_SIGNAL_DEBUG
-    logprintf(LOG_INFO, "RAW (%lu): ", rtl_pulses->signalDuration);
-    for (int i = 0; i < rtl_pulses->num_pulses; i++) {
-      alogprintf(LOG_INFO, "+%d", rtl_pulses->pulse[i]);
-      alogprintf(LOG_INFO, "-%d", rtl_pulses->gap[i]);
-#  ifdef SIGNAL_RSSI
-      alogprintf(LOG_INFO, "(%d)", rtl_pulses->rssi[i]);
-#  endif
-    }
-    alogprintfLn(LOG_INFO, " ");
-#endif
-#ifdef MEMORY_DEBUG
-    logprintfLn(LOG_INFO, "Pre run_%s_demods: %d", rtl_433_ESP::ookModulation ? "OOK" : "FSK", ESP.getFreeHeap());
-#endif
+    nextLane = item.m.radio ? 0 : 1;   // the other lane goes first next time
+    rtl_pulses = item.p;
+    linkraMeta = item.m;
+    const bool is868 = item.m.radio == 1;
+    const bool useFsk = item.m.fsk;
+    const uint32_t tag = item.m.profile >= 0 ? 1000 + item.m.profile * 10 + (useFsk ? 2 : 1) : 0;
     rtl_pulses->sample_rate = 1.0e6;
+    rtl_pulses->signalRssi = item.m.rssi;
+    rtl_pulses->noise_db = item.m.noise;
+    rtl_pulses->fsk_f1_est = item.m.freqEst;
+    rtl_pulses->freq1_hz = item.m.freqHz;
+    rtl_pulses->centerfreq_hz = item.m.freqHz;   // "mhz" in the decoded JSON
     r_cfg_t* cfg = &g_cfg;
     cfg->demod->pulse_data = *rtl_pulses;
     int events = 0;
-
-    // LINKRA DUO: Determine source band and select matching demods.
-    // 868 receiver explicitly tags freq1_hz > 500 MHz.
-    // 433 receiver (rtl_433_ESP::loop) leaves freq1_hz = 0 (untagged).
-    // For untagged signals, fall back to OOK_MODULATION build flag
-    // (preserves fsk-test compatibility where OOK_MODULATION=false).
-    // LINKRA: profile tag (freq2_hz) carries the modulation the train was
-    // captured with. This lets FSK decoders run on 433 and OOK decoders on 868.
-    const uint32_t tag = (uint32_t)rtl_pulses->freq2_hz;
-    const bool tagged = tag >= 1000;
-    currentSignalProfileTag = tagged ? tag : 0;
-    currentSignalFreqEst = rtl_pulses->freq1_hz > 500e6f ? rtl_pulses->fsk_f1_est : 0x7FFF;
-    currentSignalNoise = rtl_pulses->noise_db;
-    currentSignalSource = rtl_pulses->centerfreq_hz == 1.0f ? 1 : 0;   // LINKRA: 1 = RMT capture
-    bool useFsk;
-    if (tagged) {
-        currentSignalIs868 = rtl_pulses->freq1_hz > 500e6f;
-        useFsk = (tag % 10) == 2;
-    } else if (rtl_pulses->freq1_hz > 500e6f) {
-        currentSignalIs868 = true;  useFsk = true;
-    } else if (rtl_pulses->freq1_hz > 0) {
-        currentSignalIs868 = false; useFsk = false;
-    } else {
-        currentSignalIs868 = !rtl_433_ESP::ookModulation;
-        useFsk = !rtl_433_ESP::ookModulation;
-    }
-    rtl_pulses->freq2_hz = 0; // never leak the tag into decoder output
+    rtl_pulses->freq2_hz = 0;
+    crumb(27, rtl_pulses->num_pulses);
     const uint32_t decT0 = micros();
     events += useFsk ? run_fsk_demods(&cfg->demod->r_devs, rtl_pulses)
                      : run_ook_demods(&cfg->demod->r_devs, rtl_pulses);
     {
       const uint32_t us = micros() - decT0;
-      const int lane = currentSignalIs868 ? 1 : 0;
+      const int lane = is868 ? 1 : 0;
       const int b = rtl_pulses->num_pulses < 64 ? 0 : rtl_pulses->num_pulses < 256 ? 1 : 2;
       linkraDecN[lane][b]++; linkraDecUs[lane][b] += us;
       if (us > linkraDecMax[lane][b]) linkraDecMax[lane][b] = us;
     }
+    crumb(28, events);
     if (events == 0) {
 #ifdef RTL_ANALYZER
       pulse_analyzer(rtl_pulses, useFsk ? 2 : 1);
 #endif
-      rtl_433_ESP::unparsedSignals++;
-      linkraRawStore(rtl_pulses, useFsk, currentSignalProfileTag, rtl_pulses->freq1_hz);
-      rtl_433_ESP::lastUnparsedPulses = rtl_pulses->num_pulses;
-      rtl_433_ESP::lastUnparsedDuration = rtl_pulses->signalDuration;
-      rtl_433_ESP::lastUnparsedRssi = rtl_pulses->signalRssi;
-      rtl_433_ESP::lastUnparsedIs868 = currentSignalIs868;
+      linkraUnparsed.count[is868 ? 1 : 0]++;
+      linkraRawStore(rtl_pulses, useFsk, tag, rtl_pulses->freq1_hz);
+      linkraUnparsed.lastPulses = rtl_pulses->num_pulses;
+      linkraUnparsed.lastDurationUs = rtl_pulses->signalDuration;
+      linkraUnparsed.lastRssi = rtl_pulses->signalRssi;
+      linkraUnparsed.lastIs868 = is868;
       for (int i = 0; i < 8 && i < rtl_pulses->num_pulses; i++) {
-        rtl_433_ESP::lastUnparsedPulseGap[i*2] = rtl_pulses->pulse[i];
-        rtl_433_ESP::lastUnparsedPulseGap[i*2+1] = rtl_pulses->gap[i];
+        linkraUnparsed.lastPulseGap[i*2] = rtl_pulses->pulse[i];
+        linkraUnparsed.lastPulseGap[i*2+1] = rtl_pulses->gap[i];
       }
 #ifdef PUBLISH_UNPARSED
 #ifdef UNPARSED_SIGNAL_DEBUG
@@ -960,7 +935,7 @@ void rtl_433_DecoderTask(void* pvParameters) {
 #endif // UNPARSED_SIGNAL_DEBUG: raw dumps must not block normal decoding
 
       // Classify the signal and publish with device type guess
-      SignalClassification sigClass = classifyUnparsedSignal(rtl_pulses, currentSignalIs868);
+      SignalClassification sigClass = classifyUnparsedSignal(rtl_pulses, is868);
 
       // Build compact pulse fingerprint string: "avgP/avgG µs"
       int fpAvgP = 0, fpAvgG = 0;
@@ -984,7 +959,7 @@ void rtl_433_DecoderTask(void* pvParameters) {
                 "duration", "",       DATA_INT,     rtl_pulses->signalDuration,
                 "rssi", "",           DATA_INT,     rtl_pulses->signalRssi,
                 "pulses", "",         DATA_INT,     rtl_pulses->num_pulses,
-                "band", "",           DATA_STRING,  currentSignalIs868 ? "868" : "433",
+                "band", "",           DATA_STRING,  is868 ? "868" : "433",
                 NULL);
       /* clang-format on */
 
@@ -1028,24 +1003,41 @@ void rtl_433_DecoderTask(void* pvParameters) {
   }
 }
 
-void processSignal(pulse_data_t* rtl_pulses) {
-  // logprintfLn(LOG_DEBUG, "processSignal() about to place signal on
-  // rtl_433_Queue");
-  const bool is868 = rtl_pulses->freq1_hz > 500e6f;
-  {
-    const uint32_t waiting = uxQueueMessagesWaiting(is868 ? rtl_433_Queue868 : rtl_433_Queue);
-    if (waiting > linkraQueueHigh[is868 ? 1 : 0]) linkraQueueHigh[is868 ? 1 : 0] = waiting;
-  }
-  if (xQueueSend(is868 ? rtl_433_Queue868 : rtl_433_Queue, &rtl_pulses, 0) != pdTRUE) {
-    if (is868) linkraQueueDrops868++; else linkraQueueDrops433++;
+// LINKRA: r_api.c calls cfg->callback(json); hand it on together with the metadata
+// of the train being decoded (single decoder task, so linkraMeta is consistent).
+static void linkraTrampoline(char* json) {
+  if (linkraCallback) linkraCallback(json, linkraMeta);
+}
+
+static bool linkraStarted = false;
+bool decoderStarted() { return linkraStarted; }
+
+void decoderBegin(DecoderCallback cb) {
+  linkraCallback = cb;
+  if (linkraStarted) return;
+  rtlSetup();
+  static char* buf = (char*)heap_caps_calloc(1, 2048, MALLOC_CAP_SPIRAM);  // long M-Bus/Honeywell events
+  _setCallback(linkraTrampoline, buf, 2048);
+  linkraStarted = true;
+}
+
+bool decoderSubmit(pulse_data_t* train, const RxMeta& meta) {
+  const int lane = meta.radio ? 1 : 0;
+  if (!linkraStarted || !rtl_433_Lane[lane]) { free(train); return false; }
+  const uint32_t waiting = uxQueueMessagesWaiting(rtl_433_Lane[lane]);
+  if (waiting > linkraQueueHigh[lane]) linkraQueueHigh[lane] = waiting;
+  RxTrain item{train, meta};
+  if (xQueueSend(rtl_433_Lane[lane], &item, 0) != pdTRUE) {
+    if (lane) linkraQueueDrops868++; else linkraQueueDrops433++;
     static uint32_t lastLog = 0;   // rate-limit: the log itself costs time under overload
     if (millis() - lastLog > 5000) {
       lastLog = millis();
-      logprintfLn(LOG_ERR, "ERROR: rtl_433 %s queue full, discarding (drops 433=%lu 868=%lu)", is868 ? "868" : "433",
+      logprintfLn(LOG_ERR, "ERROR: rtl_433 %s queue full, discarding (drops 433=%lu 868=%lu)", lane ? "868" : "433",
                   (unsigned long)linkraQueueDrops433, (unsigned long)linkraQueueDrops868);
     }
-    free(rtl_pulses);
-  } else {
-    // logprintfLn(LOG_DEBUG, "processSignal() signal placed on rtl_433_Queue");
+    free(train);
+    return false;
   }
+  xTaskNotifyGive(rtl_433_DecoderHandle);
+  return true;
 }

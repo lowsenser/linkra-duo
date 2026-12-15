@@ -24,7 +24,7 @@
 // Wiring:
 //   MOSI  → ESP32 GPIO 11
 //   SCK   → ESP32 GPIO 12
-//   MISO  → ESP32 GPIO 13
+//   MISO  → ESP32 GPIO 14  (A7; was GPIO 13, moved away from SCK)
 //   CSn   → ESP32 GPIO 4
 //   GDO0  → ESP32 GPIO 3   (Pin 7 → Data/Interrupt)
 //   VCC   → 3.3V
@@ -33,26 +33,28 @@
 #define CC1101_CS_433       4
 #define CC1101_GDO0_433     3
 #define CC1101_SCK_433      12
-#define CC1101_MISO_433     13
+#define CC1101_MISO_433     14   // was 13
 #define CC1101_MOSI_433     11
 
 // ===== CC1101 #2 (868 MHz FSK) =====
 // Wiring:
 //   MOSI  → ESP32 GPIO 17
 //   SCK   → ESP32 GPIO 18
-//   MISO  → ESP32 GPIO 7
+//   MISO  → ESP32 GPIO 9   (D6; was GPIO 7, moved away from GDO0)
 //   CSn   → ESP32 GPIO 10
-//   GDO0  → ESP32 GPIO 6
+//   GDO0  → ESP32 GPIO 5   (D2; was GPIO 6)
 //   VCC   → 3.3V
 //   GND   → GND
 
 #define CC1101_CS_868       10
-#define CC1101_GDO0_868     6
+#define CC1101_GDO0_868     5    // was 6
 #define CC1101_SCK_868      18
-#define CC1101_MISO_868     7
+#define CC1101_MISO_868     9    // was 7
 #define CC1101_MOSI_868     17
 
-// (ESP32-C6 / Matter entfernt in 0.6.0; GPIO14, 5, 9 und 8 sind frei)
+// (ESP32-C6 / Matter entfernt in 0.6.0; GPIO13, 6, 7 und 8 sind frei)
+// Belegt, von Linkra nicht benutzt (bleiben hochohmig): GDO2 von R10 der Module,
+//   433 → GPIO 1 (A0), 868 → GPIO 47 (D12), nur für I/Q-Aufnahmen
 
 // ===== Features =====
 #define HAS_SEPARATE_LEDS   1

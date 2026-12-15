@@ -8,7 +8,7 @@ nur einer `factory`-Partition) müssen **einmalig per USB umziehen**, siehe Absc
 > ## NIEMALS `pio run -t uploadfs`
 > `uploadfs` schreibt ein neues LittleFS-Abbild über die komplette Datenpartition.
 > **Gerätedatenbank, Einstellungen und alle gespeicherten Geräte sind danach weg.**
-> Die Weboberfläche wird ausschließlich mit `scripts/deploy_web.py` aktualisiert.
+> Die Weboberfläche ist seit 0.8.1 Teil der Firmware und braucht kein Dateisystem-Abbild.
 >
 > Ebenso **kein Dateisystem-Abbild über `/api/ota`** hochladen – das überschreibt das
 > gemountete LittleFS ebenfalls.
@@ -31,7 +31,7 @@ nur einer `factory`-Partition) müssen **einmalig per USB umziehen**, siehe Absc
 | `ota_0` | `0x10000` | 0x300000 | Firmware, Slot 0 | per OTA automatisch, per USB siehe 1c |
 | `otadata` | `0x310000` | 0x2000 | welcher Slot startet, Rollback-Zustand | nur löschen (1c) |
 | `coredump` | `0x312000` | 0xE000 | Absturzabbild | nie |
-| `spiffs` (LittleFS) | `0x320000` | 0x9E0000 | Web-UI, Gerätedatenbank, Konfiguration | **nie** (Web-UI nur per `deploy_web.py`) |
+| `spiffs` (LittleFS) | `0x320000` | 0x9E0000 | Gerätedatenbank, Konfiguration | **nie** |
 | `ota_1` | `0xD00000` | 0x300000 | Firmware, Slot 1 | per OTA automatisch |
 
 Ein OTA-Update schreibt immer in den Slot, der gerade **nicht** läuft. Welcher Slot aktiv
@@ -64,13 +64,17 @@ Das Gerät prüft einmal täglich die Releases von `LINKRA_UPDATE_REPO` (`src/co
 Standard `lowsenser/linkra-duo`) und zeigt neue Versionen unter **Einstellungen → Gerät**
 (und in Home Assistant als Update-Entität). „Jetzt installieren“ lädt `firmware.bin`,
 vergleicht sie mit `firmware.bin.sha256` aus demselben Release und schaltet erst dann um.
-Die Weboberfläche wird dabei **nicht** erneuert (Abschnitt 2).
+Die Weboberfläche ist Teil der Firmware und wird mit erneuert (Abschnitt 2).
+
+> [!IMPORTANT]
+> **0.8.1 ändert die Pinbelegung** (433 MISO → GPIO 14, 868 GDO0 → GPIO 5, 868 MISO → GPIO 9).
+> Erst umstecken, dann aktualisieren; siehe README, Abschnitt Pinbelegung.
 
 **Release veröffentlichen** (Maintainer): `LINKRA_FW_VERSION` und `CHANGELOG.md`
 anpassen, committen, dann
 
 ```bash
-git tag v0.8.0-beta && git push origin v0.8.0-beta
+git tag v0.8.1-beta && git push origin v0.8.1-beta
 ```
 
 Der Workflow `release.yml` prüft, dass Tag und `LINKRA_FW_VERSION` übereinstimmen, baut
@@ -110,18 +114,22 @@ esptool --chip esp32s3 --port <PORT> --baud 921600 write-flash 0x10000 .pio/buil
 (Ältere esptool-Versionen heißen `esptool.py` und schreiben `erase_region`/`write_flash`
 mit Unterstrich – beide Schreibweisen funktionieren.)
 
-## 2. Weboberfläche aktualisieren
+## 2. Weboberfläche
 
-Lädt `data/index.html` und `data/assets/*` über HTTP auf das laufende Gerät und löscht
-veraltete Assets. Die Gerätedatenbank und alle anderen Dateien bleiben unberührt.
+Seit 0.8.1 ist die Weboberfläche **in die Firmware eingebettet**: `scripts/embed_web.py`
+läuft vor jedem Build und packt `data/` (gzip) in `firmware.bin`. Jedes Firmware-Update
+erneuert also auch die Oberfläche, und ein Rollback nimmt beide zurück. Die Gerätedatenbank
+im LittleFS bleibt unberührt; eine alte Kopie der Oberfläche (`/index.html`, `/assets/`)
+aus 0.8.0 entfernt die Firmware beim ersten Start.
 
 ```bash
 cd web && npm ci && npm run build && cd ..      # erzeugt data/
-LINKRA_HOST=linkra-duo.local python3 scripts/deploy_web.py
-# oder mit IP:  python3 scripts/deploy_web.py 192.0.2.10
+pio run -e linkra-s3-breadboard                 # bettet data/ ein
+python3 scripts/ota_update.py linkra-duo.local  # Firmware + Oberfläche aufs Gerät
 ```
 
-Ohne Argument und ohne `LINKRA_HOST` wird `linkra-duo.local` verwendet.
+Zum Entwickeln an der Oberfläche ohne Flashen: `cd web && LINKRA_HOST=<IP> npm run dev`
+(Vite mit Proxy auf das Gerät) oder `npm run dev:mock` (ohne Gerät).
 
 > Das Skript fragt Benutzer, Passwort und – falls aktiv – den 2FA-Code ab (Benutzer auch
 > über `LINKRA_USER`). Gibt es noch kein Konto, zuerst im Browser einrichten.
@@ -150,8 +158,7 @@ esptool --chip esp32s3 --port <PORT> --baud 921600 write_flash \
    Verbindung, startet der Hotspot `Linkra-Duo-Setup` (WPA2, `http://192.168.4.1`). Das
    Passwort erzeugt jedes Gerät beim ersten Start selbst; es steht im seriellen Log
    (`[WiFi] Setup AP started …`) und nach der Anmeldung unter **Einstellungen → WLAN**.
-5. Weboberfläche wie in Abschnitt 2 hochladen. Bis dahin zeigt das Gerät nur
-   „Web interface not found“.
+5. Die Weboberfläche ist in der Firmware enthalten; nichts weiter hochzuladen.
 
 Die serielle Ausgabe (115200 Baud) zeigt IP-Adresse und mDNS-Namen:
 

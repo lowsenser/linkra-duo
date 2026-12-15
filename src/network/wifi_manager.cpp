@@ -16,20 +16,22 @@
 #include <esp_attr.h>
 static esp_timer_handle_t s_reconnectTimer = nullptr;
 static uint32_t s_failures = 0;
-static uint32_t s_authExpire = 0;            // consecutive AUTH_EXPIRE since boot without success
+static uint32_t s_authExpire = 0;            // failed attempts since the last connection
 // Survives a software reset: was the PHY calibration already erased for this problem?
 static RTC_NOINIT_ATTR uint32_t s_phyResetMagic;
 static constexpr uint32_t kPhyResetMagic = 0x50485952;   // "PHYR"
 
 // After many USB/esptool resets the radio sometimes never got an answer to its
-// authentication (AUTH_EXPIRE on every attempt) until the board was powered
-// off – soft resets kept the problem. A power-on runs a full RF calibration,
-// a soft reset reuses the calibration data in NVS. So: after 10 AUTH_EXPIRE in
-// a row, erase that data once and restart (2026-11-25).
+// authentication (AUTH_EXPIRE / CONNECTION_FAIL on every attempt, scan finds no
+// network) until the board was powered off – soft resets kept the problem. A
+// power-on runs a full RF calibration, a soft reset reuses the calibration data in
+// NVS. So: after 10 failed attempts without a connection in between, erase that data
+// once and restart (2026-11-25). Counted across all failure reasons: the driver
+// alternates AUTH_EXPIRE and CONNECTION_FAIL, which used to reset the counter.
 static void noteDisconnectReason(uint8_t reason) {
-    if (reason != WIFI_REASON_AUTH_EXPIRE) { s_authExpire = 0; return; }
+    (void)reason;
     if (++s_authExpire < 10 || s_phyResetMagic == kPhyResetMagic) return;
-    Serial.println("[WiFi] Anmeldung scheitert dauerhaft (AUTH_EXPIRE) – Funk-Kalibrierung wird neu erstellt, Neustart");
+    Serial.println("[WiFi] Verbindung scheitert dauerhaft – Funk-Kalibrierung wird neu erstellt, Neustart");
     s_phyResetMagic = kPhyResetMagic;
     esp_phy_erase_cal_data_in_nvs();
     delay(100);
