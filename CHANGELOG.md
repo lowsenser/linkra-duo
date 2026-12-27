@@ -5,6 +5,53 @@ Alle nennenswerten Änderungen an Linkra Duo. Format angelehnt an
 [Semantic Versioning](https://semver.org/lang/de/). Die Hardware-Revision (A0.1 = Breadboard)
 wird getrennt von der Firmware-Version geführt.
 
+## 0.8.2-beta – 2026-12-27
+
+(Lokale Teststände trugen zwischenzeitlich die Nummern 0.8.3 bis 0.8.8. Sie wurden nie
+veröffentlicht und sind hier zusammengefasst.)
+
+### Neu
+- **Knister**, ein kleiner Geist auf der Übersicht, zeigt, wie es dem Duo und den Sensoren geht
+  (Sensor fehlt, starkes Rauschen, Batterie schwach, Somfy-Taste gedrückt, neues Gerät, keine
+  Verbindung). Der Grund steht immer dabei. Abschaltbar unter Einstellungen → Darstellung.
+- **Expertenseite „Spektrum“**: Frequenz einstellen und live als Spektrum und Wasserfall ansehen.
+  433er-Modul 387–464 MHz (Ausschnitt 162–406 kHz), 868er-Modul 779–928 MHz (406–650 kHz),
+  5–20 Zeilen/s, Spitze/Mittel, Max-Hold, Schnellwahl, mitlaufende Auto-Skala, Zoom 2×, 4× und 8×.
+  Auflösung in Hz wählbar, bis 99 Hz bei 406 kHz Spanne (FFT 256 bis 4096). Feiner heißt auch: Die
+  Messung deckt weniger Zeit ab (gemessen rund 40 % bei 397 Hz, 25 % bei 99 Hz), kurze Sendungen
+  fehlen dann öfter. Die Oberwellen des I/Q-Takts sind als „Eigenstörung (Takt)“ markiert.
+- Grundlage sind echte I/Q-Rohwerte des CC1101 (IOCFG 0x11). Das gewählte Modul empfängt
+  währenddessen keine Telegramme. Auch das andere Modul ist gestört: Beim 868er-Spektrum liefert
+  das 433er-Modul gar keine Pulse, beim 433er-Spektrum kamen am 868er-Modul in kurzen Messungen nur
+  13 bis 27 statt 34 bis 42 Telegramme in 40 s an. 10 s nach der letzten Abfrage geht das Modul von
+  selbst in den normalen Empfang zurück.
+- **Zusätzliche Drähte nur für diese Seite nötig**: GDO2 (R10 auf dem Modul) an GPIO 1 (433) bzw.
+  GPIO 47 (868). Ohne Draht in `config/hardware_breadboard.h` auf -1 setzen; der übrige Empfang
+  braucht sie nicht.
+
+### Geändert
+- 433: Beide Profile für 433,92 MHz (162 kHz / 12 dB und 203 kHz / 16 dB) bekommen gleich viel
+  Empfangszeit, je rund 46 % (vorher 78 % und 13 %). Je nach Pegel liest mal das eine, mal das andere
+  mehr Sensoren; schwache Sensoren kamen zuletzt fast nur über das zweite an.
+
+### Behoben
+- 433: Rund jedes 256. Telegramm eines Nexus-Sensors besteht zufällig die Prüfsumme von Rubicson und
+  erschien als eigenes Gerät „Rubicson-Temperature“. Es zählt jetzt zum Nexus-Sensor, die Luftfeuchte
+  wird aus der Prüfsumme zurückgewonnen. Schon gespeicherte Rubicson-Einträge bleiben stehen.
+- 433: Sensoren, die jeden Messwert nacheinander als Nexus und als Bresser 3CH senden, erschienen
+  als zwei Geräte. Sie werden jetzt nur noch als Nexus-TH geführt. Echte Bresser-3CH-Sensoren
+  bleiben eigene Geräte. Ein schon gespeicherter doppelter Bresser-Eintrag bleibt stehen, bekommt
+  keine neuen Werte mehr und kann von Hand gelöscht werden.
+- 433: Nexus-Sensoren mit einer Feuchte knapp über 100 % (gemessen: 102 %) wurden ganz verworfen.
+  101 bis 105 % gelten jetzt als 100 %, höhere Werte bleiben als unplausibel ausgeschlossen.
+- Pulserfassung: `pause()` konnte wirkungslos bleiben, wenn gleichzeitig der RMT-Kanal neu angelegt wurde.
+- Wasserfall: Namen von Sensoren überlappen sich nicht mehr, wenn mehrere Telegramme kurz
+  hintereinander kommen. Der Punkt „Telegramm“ in der Legende ist auch im hellen Design zu sehen.
+- Übersicht am Handy: Die Seite ist nicht mehr breiter als der Bildschirm. Die Legende des
+  Wasserfalls bricht um, die Sensortabelle scrollt in ihrer Karte.
+- Weboberfläche: „Zuletzt gehört“ konnte veraltet sein, wenn der Tab länger im Hintergrund war. Die
+  Zeiten werden beim Zurückkommen jetzt aus der Datenbank nachgeladen.
+
 ## 0.8.1-beta – 2026-12-15
 
 ### Geändert

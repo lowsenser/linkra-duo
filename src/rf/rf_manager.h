@@ -8,10 +8,12 @@
 //   WmbusRadio       src/rf/wmbus_radio    wM-Bus packet mode on the 868 radio, task "wmbus"
 //   ProfileScheduler src/rf/rf_scheduler   rotation, pin, tune, watchdog, sweeps, task "rfProfiles"
 //   ScanEngine       src/rf/rf_scan        frequency sweeps (stepped by the scheduler)
+//   IqSpectrum       src/rf/iq_spectrum    I/Q spectrum for the waterfall page, task "iqSpec" on demand
 //   diagnostics      src/rf/rf_diag        status JSON, 868 trace
 #include <Arduino.h>
 
 #include "cc1101_radio.h"
+#include "iq_spectrum.h"
 #include "rf_capture.h"
 #include "rf_pipeline.h"
 #include "rf_profiles.h"
@@ -49,6 +51,11 @@ public:
     void tagDevice(const char* deviceKey, bool tagged) {}
     String getDeviceProfilesJSON() { return "[]"; }
 
+    // Spectrum (expert page): nullptr = accepted, else the reason
+    const char* startSpectrum(const IqSpectrum::Config& c);
+    void stopSpectrum() { spectrum_.requestStop(); sched_.wake(); }
+    IqSpectrum& spectrum() { return spectrum_; }
+
     // Receive profiles
     String getRxProfilesJSON();
     bool setTune(const RxProfile& params, uint32_t durationMs) { return sched_.setTune(params, durationMs); }
@@ -70,5 +77,6 @@ private:
     WmbusRadio wmbus_;
     SignalPipeline pipe_;
     ScanEngine scan_;
+    IqSpectrum spectrum_;
     ProfileScheduler sched_;
 };

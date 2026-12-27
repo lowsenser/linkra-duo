@@ -37,6 +37,17 @@ if [[ "$what" == all || "$what" == host ]]; then
     run update_logic_test  -I "$AJ" tests/update_logic_test.cpp src/core/update_logic.cpp
     run rf_logic_test      -I "$AJ" tests/rf_logic_test.cpp src/rf/rf_logic.cpp
     run rf_capture_test    tests/rf_capture_test.cpp src/rf/capture_logic.cpp
+    run iq_logic_test      tests/iq_logic_test.cpp src/rf/iq_logic.cpp
+    echo "== nexus_test"
+    R=lib/rtl_433_ESP_433
+    ${CC:-cc} -std=gnu11 -w -g -O1 -fsanitize=address,undefined -I "$R/include" tests/nexus_test.c \
+        "$R"/src/rtl_433/devices/nexus.c "$R"/src/rtl_433/{bitbuffer,bit_util,data,decoder_util,abuf,list}.c -lm -o "$OUT/nexus_test"
+    "$OUT/nexus_test"
+    echo "== twin_sensor_test"
+    ${CC:-cc} -std=gnu11 -w -g -O1 -fsanitize=address,undefined -I "$R/include" tests/twin_sensor_test.c \
+        "$R"/src/rtl_433/devices/{nexus,bresser_3ch}.c \
+        "$R"/src/rtl_433/{pulse_slicer,bitbuffer,bit_util,data,decoder_util,abuf,list}.c -lm -o "$OUT/twin_sensor_test"
+    "$OUT/twin_sensor_test"
     run breadcrumb_test    tests/breadcrumb_test.cpp src/core/breadcrumb_logic.cpp
 fi
 

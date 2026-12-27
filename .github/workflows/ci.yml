@@ -14,11 +14,11 @@ jobs:
     name: Firmware (ESP32-S3, Breadboard)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
@@ -37,7 +37,7 @@ jobs:
     env:
       CXXFLAGS: -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ArduinoJson 7.4.2 (für ha_discovery_test, update_logic_test)
         run: git clone --depth 1 --branch v7.4.2 https://github.com/bblanchon/ArduinoJson.git /tmp/ArduinoJson
       - name: Host-Tests (scripts/run_tests.sh)
@@ -50,8 +50,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm

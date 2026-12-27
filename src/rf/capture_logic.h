@@ -28,6 +28,9 @@ struct CaptureParams {
     uint32_t endHoldUs = 3000;     // FSK: telegram ends after RSSI stayed below threshold this long
     uint32_t maxUs = 250000;       // FSK: longer receptions are noise -> abort
     unsigned minPairs = 17;        // fewer pulse/gap pairs are dropped; FSK: pairs = runs of ones, depends on the data
+    uint8_t squelchHigh = 6;       // noise squelch, see RxProfile
+    uint8_t squelchMax = 12;
+    uint8_t squelchSlot = 0;
 };
 
 // Defaults per modulation; a profile overrides minPulseUs/levelGate/idleUs/foldHighUs.
@@ -83,21 +86,27 @@ private:
 };
 
 // Noise squelch of one receive profile. Real sensors send a few telegrams per minute;
-// a profile that produces more than kHigh undecodable trains per second is picking up
+// a profile that produces more than its limit (default kHigh) of undecodable trains per second is picking up
 // noise (e.g. FSK 38 kbit/s with a 15 us minimum pulse) and would starve the decoder.
-// Raise its threshold in 2-dB steps (max kMaxDb); lower it by 1 dB per kLowerMs once it
+// Raise its threshold in 2-dB steps (default max kMaxDb); lower it by 1 dB per kLowerMs once it
 // has been quiet for kHoldMs. The value is kept per profile across rotations.
 class Squelch {
 public:
     static constexpr int kMaxDb = 12;
     static constexpr uint32_t kHigh = 6;       // undecoded trains per second
+    static constexpr int kSlots = 4;           // 0 = per profile, 1..3 = A/B variants of the tuning slot
     static constexpr uint32_t kLow = 1;
     static constexpr uint32_t kHoldMs = 30000;
     static constexpr uint32_t kLowerMs = 10000;
     // call once per second of active reception with the undecoded trains of that second
     int update(uint32_t undecodedPerSec, uint32_t nowMs);
     int db() const { return db_; }
-    void set(int db) { db_ = db < 0 ? 0 : db > kMaxDb ? kMaxDb : db; }
+    void set(int db) { db_ = db < 0 ? 0 : db > max_ ? max_ : db; }
+    void setLimits(uint32_t high, int maxDb) {
+        high_ = high;
+        max_ = maxDb < 0 ? 0 : maxDb > kMaxDb ? kMaxDb : maxDb;
+        set(db_);
+    }
     // Learned value and how long this profile has been quiet, kept while another profile is
     // active: short visits (6 s) add up, otherwise their squelch would never come down.
     struct State { int8_t db = 0; bool raised = false; uint32_t sinceRaiseMs = 0, sinceLowerMs = 0; };
@@ -111,6 +120,8 @@ public:
 
 private:
     int db_ = 0;
+    int max_ = kMaxDb;
+    uint32_t high_ = kHigh;
     uint32_t lastRaiseMs_ = 0, lastLowerMs_ = 0;
     bool raised_ = false;
 };

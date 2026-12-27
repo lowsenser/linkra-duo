@@ -189,3 +189,24 @@ void Cc1101Radio::restoreRegs() {
     for (uint8_t r = 0; r < 0x2F; r++) mod_->SPIwriteRegister(r, savedRegs_[r]);
     saved_ = false;
 }
+
+bool Cc1101Radio::restoreRegsVerified() {
+    if (!ok_ || !saved_) return false;
+    Lock l(*this);
+    for (uint8_t r = 0; r < 0x2F; r++) {
+        if (r >= 0x29 && r <= 0x2B) continue;   // FSTEST, PTEST, AGCTEST: do not write (datasheet), AGCTEST reads back changing
+        bool ok = false;
+        uint8_t got = 0;
+        for (int i = 0; i < 3 && !ok; i++) {
+            mod_->SPIwriteRegister(r, savedRegs_[r]);
+            got = mod_->SPIreadRegister(r);
+            ok = got == savedRegs_[r];
+        }
+        if (!ok) {
+            Serial.printf("[RF] Spektrum: %s Register %02X soll %02X ist %02X\n", name_, r, savedRegs_[r], got);
+            return false;
+        }
+    }
+    saved_ = false;
+    return true;
+}

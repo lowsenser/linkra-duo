@@ -99,12 +99,14 @@ static int nexus_decode(r_device *decoder, bitbuffer_t *bitbuffer)
     // and shares an all but identical field layout with the Rubicson/
     // Solight-TE44/EMOS E0107T family (whose last byte is actually a CRC,
     // not humidity) - so it can misdecode their transmissions whenever
-    // Rubicson is disabled. Reject an out-of-range humidity (100% max) as
-    // an additional, independent filter for that overlap.
-    if (humidity != 0x00 && humidity > 100) {
+    // Rubicson is disabled. Reject an out-of-range humidity as an additional,
+    // independent filter for that overlap. Linkra patch: some sensors read a few
+    // percent over 100 in saturated air (102 % seen), so 101..105 counts as 100.
+    if (humidity > 105) {
         decoder_logf(decoder, 2, __func__, "implausible humidity: %u %%", humidity);
         return DECODE_FAIL_SANITY;
     }
+    if (humidity > 100) humidity = 100;
 
     data_t *data;
     if (humidity == 0x00) { // Thermo

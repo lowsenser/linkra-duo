@@ -4,7 +4,7 @@ import { Card, PageHead, Toggle, KV, Chip } from '../components/ui'
 import { MqttPanel } from './Mqtt'
 import { UpdatePanel } from './Update'
 import { wifi, sys, api, act, toast } from '../lib/store'
-import { themePref, expert, motion, variant } from '../lib/prefs'
+import { themePref, expert, motion, variant, ghost } from '../lib/prefs'
 import { route, go } from '../lib/router'
 import { fmtDuration } from '../lib/format'
 import { lazy } from '../components/shell'
@@ -67,6 +67,9 @@ function Look() {
       <Row id="pref-expert" title={<span class="inline-flex items-center gap-2">Expertenmodus <FlaskConical class="w-4 h-4 text-accent" aria-hidden="true" /></span>}
         desc="Zeigt alle technischen Ansichten: Live-Telegramme, Empfangsprofile und Tuning, Systemdiagnose, Pegelverläufe und Rohdaten.">
         <Toggle labelledby="pref-expert" checked={expert.value} onChange={(v) => { expert.value = v }} />
+      </Row>
+      <Row id="pref-ghost" title="Knister" desc="Der kleine Geist zeigt auf der Übersicht, wie es dem Duo und deinen Sensoren geht.">
+        <Toggle labelledby="pref-ghost" checked={ghost.value} onChange={(v) => { ghost.value = v }} />
       </Row>
       <Row id="pref-motion" title={<span class="inline-flex items-center gap-2">Animationen <Sparkles class="w-4 h-4 text-muted" aria-hidden="true" /></span>}
         desc="Übergänge und Leuchteffekte. Ausschalten spart Rechenleistung auf schwachen Geräten. Standard folgt der Systemeinstellung „Bewegung reduzieren“.">

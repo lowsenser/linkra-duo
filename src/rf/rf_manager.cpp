@@ -47,7 +47,8 @@ void RFManager::begin() {
     // 868: level 1 (+6 dB); its FSK framing works on the carrier and needs the margin.
     setRSSISensitivity(0, false);
     setRSSISensitivity(1, true);
-    sched_.begin(radios_, caps_, &wmbus_, &scan_);   // home profiles, then rotation
+    spectrum_.begin(CC1101_GDO2_433, CC1101_GDO2_868);
+    sched_.begin(radios_, caps_, &wmbus_, &scan_, &spectrum_);   // home profiles, then rotation
     Serial.println("[RF] Funkteil bereit");
 }
 
@@ -60,6 +61,14 @@ void RFManager::setScanMode(ScanMode mode, const SweepConfig& cfg) { sched_.setS
 void RFManager::startDualScan(const SweepConfig& cfg433, const SweepConfig& cfg868) { sched_.startDualScan(cfg433, cfg868); }
 
 String RFManager::getSweepStatusJSON() { return scan_.sweepStatusJson(radios_[0].frequency(), radios_[1].frequency()); }
+
+const char* RFManager::startSpectrum(const IqSpectrum::Config& c) {
+    if (const char* e = IqSpectrum::check(c)) return e;
+    if (!spectrum_.available(c.is868)) return "GDO2 ist nicht angeschlossen";
+    spectrum_.request(c);
+    sched_.wake();
+    return nullptr;
+}
 
 RFModuleStatus RFManager::getModuleStatus(bool is868) {
     const int m = is868 ? 1 : 0;

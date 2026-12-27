@@ -6,6 +6,7 @@
 #include <Arduino.h>
 
 #include "cc1101_radio.h"
+#include "iq_spectrum.h"
 #include "rf_capture.h"
 #include "rf_logic.h"
 #include "rf_profiles.h"
@@ -19,7 +20,7 @@ public:
         uint32_t visits = 0, decodes = 0, unparsed = 0, lastDecodeMs = 0, activeMs = 0;
     };
 
-    void begin(Cc1101Radio* radios, PulseCapture* caps, WmbusRadio* wmbus, ScanEngine* scan);
+    void begin(Cc1101Radio* radios, PulseCapture* caps, WmbusRadio* wmbus, ScanEngine* scan, IqSpectrum* spectrum);
 
     // Web-facing requests (validated here, carried out by the task)
     bool pinProfile(const char* id, uint32_t durationMs);
@@ -27,6 +28,7 @@ public:
     void setRotation(bool enabled);
     void setScanMode(ScanMode mode, const SweepConfig& cfg);
     void startDualScan(const SweepConfig& cfg433, const SweepConfig& cfg868);
+    void wake() { if (task_) xTaskNotifyGive(task_); }   // spectrum request waiting
 
     // Results from the pipeline / wM-Bus (other tasks; plain counters)
     void noteResult(int profile, bool decoded, uint32_t nowMs);
@@ -58,12 +60,14 @@ private:
     void tick(uint32_t now);
     void apply(int idx);
     void applyHome();
+    void spectrumStep();
     bool send(const Cmd& c);
 
     Cc1101Radio* radios_ = nullptr;
     PulseCapture* caps_ = nullptr;
     WmbusRadio* wmbus_ = nullptr;
     ScanEngine* scan_ = nullptr;
+    IqSpectrum* spectrum_ = nullptr;
     QueueHandle_t cmdQ_ = nullptr;
     TaskHandle_t task_ = nullptr;
     rflogic::Rotation rot_{RX_PROFILES, RX_PROFILE_COUNT};

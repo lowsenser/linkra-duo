@@ -110,13 +110,13 @@ void PulseCapture::armIfNeeded() {
 }
 
 void PulseCapture::pause() {
-    if (!chan_) return;
-    xSemaphoreTake(mtx_, portMAX_DELAY);
+    if (!mtx_) return;
+    xSemaphoreTake(mtx_, portMAX_DELAY);   // first the lock: rearm() replaces chan_ under it
     if (!paused_) {
         paused_ = true;
         pausedMs_ = millis();
         Crumb::event(crumb::SlotProfiles, crumb::StepRmtDisable, radio_->index());
-        rmt_disable(chan_);
+        if (chan_) rmt_disable(chan_);
     }
     needArm_ = false;
     pending_ = false;
@@ -126,12 +126,14 @@ void PulseCapture::pause() {
 }
 
 void PulseCapture::resume(const capture::CaptureParams& cp, const RxMeta& meta) {
-    if (!chan_) return;
+    if (!mtx_) return;
     xSemaphoreTake(mtx_, portMAX_DELAY);
-    if (meta_.profile >= 0 && meta_.profile < RX_PROFILE_COUNT) profSquelch_[meta_.profile] = squelch_.save(pausedMs_);
+    if (sqIndex_ >= 0) profSquelch_[sqIndex_] = squelch_.save(pausedMs_);
     const uint32_t nowMs = millis();
-    squelch_.restore(meta.profile >= 0 && meta.profile < RX_PROFILE_COUNT ? profSquelch_[meta.profile]
-                                                                          : capture::Squelch::State{}, nowMs);
+    sqIndex_ = meta.profile < 0 || meta.profile >= RX_PROFILE_COUNT ? -1
+               : cp.squelchSlot ? RX_PROFILE_COUNT + cp.squelchSlot - 1 : meta.profile;
+    squelch_.setLimits(cp.squelchHigh, cp.squelchMax);
+    squelch_.restore(sqIndex_ >= 0 ? profSquelch_[sqIndex_] : capture::Squelch::State{}, nowMs);
     sqNextMs_ = nowMs + 2000;   // trains of the previous profile may still be in the decoder
     sqHaveBase_ = false;
     cp_ = cp;
@@ -145,9 +147,11 @@ void PulseCapture::resume(const capture::CaptureParams& cp, const RxMeta& meta) 
     receiving_ = false;
     lastAnchorMs_ = millis();
     Crumb::event(crumb::SlotProfiles, crumb::StepRmtEnable, radio_->index());
-    rmt_enable(chan_);
-    Crumb::mark(crumb::SlotProfiles, crumb::StepRmtReceive, radio_->index());
-    startReceive();
+    if (chan_ || createChannel()) {
+        rmt_enable(chan_);
+        Crumb::mark(crumb::SlotProfiles, crumb::StepRmtReceive, radio_->index());
+        startReceive();
+    }
     paused_ = false;
     packetMode = false;
     xSemaphoreGive(mtx_);

@@ -80,6 +80,29 @@ private:
     HashTimeTable<N> table_;
 };
 
+// Some sensors send every reading in two protocols: first Nexus-TH, then Bresser-3CH, with the
+// same id and channel. Normally the Nexus part wins (decoder priority); if only the Bresser part
+// was readable, merge() renames that telegram to Nexus-TH, so it does not become a second device.
+// Condition: a reading of that Nexus sensor less than 15 min ago with nearly the same values.
+// The same goes for Rubicson-Temperature: about 1 of 256 Nexus telegrams happens to pass its CRC8,
+// and the Nexus decoder then leaves it alone. The CRC byte is the humidity, so that is restored.
+// Merged telegrams do not extend this window. The caller checks that the Nexus device is stored.
+class TwinMerger {
+public:
+    static constexpr uint32_t kWindowMs = 15 * 60000UL;
+    static constexpr float kMaxTempDiff = 1.0f;
+    static constexpr float kMaxHumDiff = 5.0f;
+
+    static bool isTwinModel(const char* model);   // may be a wrongly named Nexus telegram
+
+    // Call for every decoded telegram. Returns true if it was renamed.
+    bool merge(JsonObject telegram, uint32_t now);
+
+private:
+    struct Seen { bool used; int id; int channel; float temp; float hum; uint32_t ms; };
+    Seen seen_[8] = {};
+};
+
 // Confirmation of new devices. admit() is true for the 2nd sighting of h within the
 // window, but not for copies of the same transmission (kBurstMs); the entry is consumed then (the device gets stored and is "known" afterwards).
 template <size_t N>

@@ -10,11 +10,12 @@ static int profileIndex(const char* id) {
     return -1;
 }
 
-void ProfileScheduler::begin(Cc1101Radio* radios, PulseCapture* caps, WmbusRadio* wmbus, ScanEngine* scan) {
+void ProfileScheduler::begin(Cc1101Radio* radios, PulseCapture* caps, WmbusRadio* wmbus, ScanEngine* scan, IqSpectrum* spectrum) {
     radios_ = radios;
     caps_ = caps;
     wmbus_ = wmbus;
     scan_ = scan;
+    spectrum_ = spectrum;
     cmdQ_ = xQueueCreate(4, sizeof(Cmd));
     applyHome();   // both radios start in their home profile
     // Priority 3: above the decoder (2) on core 1, which otherwise starved the
@@ -95,7 +96,7 @@ void ProfileScheduler::apply(int idx) {
     const RxProfile p = effective(idx);
     const int m = p.is868 ? 1 : 0;
     Cc1101Radio& radio = radios_[m];
-    if (!radio.ok()) return;   // module missing: never touch it
+    if (!radio.ok() || spectrum_->owned() == m) return;   // module missing or lent to the spectrum: never touch it
     PulseCapture& cap = caps_[m];
     Crumb::event(crumb::SlotProfiles, crumb::StepProfApply, idx);
     Crumb::mark(crumb::SlotProfiles, crumb::StepProfPause, m);
@@ -138,7 +139,33 @@ void ProfileScheduler::applyHome() {
     apply(rot_.home(true));
 }
 
+// Lend a module to the spectrum and take it back. The request itself is kept in
+// IqSpectrum, so fast retuning and a change of the module need no extra commands.
+void ProfileScheduler::spectrumStep() {
+    int m = spectrum_->owned();
+    if (m >= 0 && spectrum_->finished()) {
+        spectrum_->release();
+        startMs_[m] = millis();   // the time on loan does not count for the profile
+        apply(rot_.home(m == 1));
+        Serial.printf("[RF] Spektrum %s beendet, normaler Empfang\n", m ? "868" : "433");
+    }
+    uint32_t gen;
+    m = spectrum_->wanted(&gen);
+    if (m < 0 || spectrum_->owned() >= 0) return;
+    if (!radios_[m].ok()) { spectrum_->fail(gen, "Funkmodul nicht vorhanden"); return; }
+    if (scan_->mode() != ScanMode::FIXED) { spectrum_->fail(gen, "Suchlauf läuft"); return; }
+    caps_[m].pause();
+    if (m == 1 && wmbus_->active()) wmbus_->leave();
+    caps_[m].packetMode = false;
+    if (active_[m] >= 0) stats_[active_[m]].activeMs += millis() - startMs_[m];
+    startMs_[m] = millis();
+    if (spectrum_->start(m, gen, radios_[m])) Serial.printf("[RF] Spektrum %s gestartet\n", m ? "868" : "433");
+    else apply(rot_.home(m == 1));
+}
+
 void ProfileScheduler::handle(const Cmd& c) {
+    // a sweep needs both modules; the web server refuses it while the spectrum runs
+    if ((c.type == CmdType::Sweep || c.type == CmdType::DualScan) && (spectrum_->owned() >= 0 || spectrum_->wanted() >= 0)) return;
     switch (c.type) {
     case CmdType::Pin:
         if (scan_->mode() != ScanMode::FIXED) return;
@@ -181,7 +208,7 @@ void ProfileScheduler::tick(uint32_t now) {
     int pinned = pinned_;
     if (pinned >= 0 && (int32_t)(now - pinnedUntil_) >= 0) pinned_ = pinned = -1;
     for (int m = 0; m < 2; m++) {
-        if (!radios_[m].ok()) continue;
+        if (!radios_[m].ok() || spectrum_->owned() == m) continue;
         const bool is868 = m == 1;
         const int cur = active_[m];
         const int hunt = is868 && pinned < 0 ? RfHunt::get().profile868(now) : -1;   // weather-station hunt
@@ -220,6 +247,7 @@ void ProfileScheduler::taskFunc(void* arg) {
             Crumb::event(crumb::SlotProfiles, crumb::StepProfCmd, (uint32_t)c.type);
             self->handle(c);
         }
+        self->spectrumStep();
         const uint32_t now = millis();
         if (self->scan_->mode() != ScanMode::FIXED) {
             Crumb::mark(crumb::SlotProfiles, crumb::StepProfScan);

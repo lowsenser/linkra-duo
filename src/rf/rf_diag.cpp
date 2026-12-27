@@ -154,6 +154,8 @@ String RFManager::getRxProfilesJSON() {
     doc["repeats"] = pipe_.stats.repeats;
     doc["implausibleLast"] = pipe_.stats.implausibleLast;
     doc["hunt"] = RfHunt::get().active();
+    const int lent = spectrum_.owned();
+    doc["spectrum"] = lent < 0 ? nullptr : lent ? "868" : "433";   // this module receives no telegrams now
     const int pinned = sched_.pinned();
     doc["pinned"] = pinned >= 0 ? RX_PROFILES[pinned].id : nullptr;
     doc["pinnedRemainingMs"] = sched_.pinnedRemainingMs();

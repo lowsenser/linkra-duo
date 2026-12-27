@@ -41,10 +41,11 @@ scripts/run_tests.sh                          # Host-Tests (ASan/UBSan) + Web-Te
 | `rf_pipeline` + `rf_logic` | Plausibilität, Bestätigung, Datenbank, MQTT, Live-Ereignisse | `rfPipe` |
 | `wmbus_radio` + `wmbus` | wM-Bus-Paketmodus (868) und Dekodierung | `wmbus` |
 | `rf_scheduler` + `rf_scan` | Profilrotation, Pin/Tune, Register-Wächter, Suchlauf; einziger Ort, der Module umkonfiguriert | `rfProfiles` |
+| `iq_spectrum` + `iq_logic` | I/Q-Schnappschüsse über die Kamera-Schnittstelle, FFT, Wasserfallzeilen; leiht sich ein Modul vom `rf_scheduler` | `iqSpec` (nur bei Bedarf) |
 | `rf_diag` | Status-JSON, 868-Trace | – |
 | `rf_manager` | schlanke Fassade für Webserver und Start | – |
 
-Reine Logik (`rf_logic`, `capture_logic`, `wmbus`) hat Host-Tests in `tests/`.
+Reine Logik (`rf_logic`, `capture_logic`, `iq_logic`, `wmbus`) hat Host-Tests in `tests/`.
 
 ## Speicher und Nebenläufigkeit
 

@@ -15,6 +15,8 @@
 //   GET  /api/__mock/totp      current code for the test secret
 //   POST /api/__mock/expire    end all sessions now
 //   POST /api/__mock/reset     back to "no account" (like the BOOT-button recovery)
+//   GET  /api/__mock/ghost?m=…    mood of the ghost: missing | battery | noise | somfy | new | quiet | off
+//                                (missing, quiet and battery: reload the page afterwards)
 //   GET  /api/__mock/offline?s=20   answer nothing for N seconds (tests the offline banner)
 //
 // Non-/api paths serve ../data (the production build) so `npm run build`
@@ -26,6 +28,8 @@ import { readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { verify, totp } from './totp.js'
+import { createMockSpectrum } from './spectrum.js'
+import { validConfig } from '../src/lib/spectrum.js'
 
 const args = process.argv.slice(2)
 const flag = (n) => args.includes(`--${n}`)
@@ -158,6 +162,7 @@ const stats = Object.fromEntries(PROFILES.map(p => [p.id, { visits: 0, activeMs:
 const radio = { '433': { idx: 0, start: Date.now(), decoded: 0, raw: 0, sens: 1 }, '868': { idx: 3, start: Date.now(), decoded: 0, raw: 0, sens: 1 } }
 let rotation = true, pinned = null, pinnedUntil = 0
 const BOOT = Date.now()
+const spectrum = createMockSpectrum(BOOT)
 const bandProfiles = (b) => PROFILES.filter(p => p.band === b)
 const active = (b) => bandProfiles(b)[radio[b].idx % bandProfiles(b).length]
 
@@ -193,6 +198,20 @@ for (const s of SENSORS.slice(0, 3)) {
 const mqttCfg = { enabled: true, host: '192.168.1.10', port: 1883, tls: false, user: 'linkra', has_password: true, base_topic: 'linkra', discovery_prefix: 'homeassistant', expire_after: 3600 }
 const mqttStat = { published: 1284, dropped: 0, failed: 2, reconnects: 1, connectedAt: Date.now() - 3600e3 }
 
+// Situations for the ghost on the overview page. His friend is the released Nexus sensor.
+let ghostMode = 'off'
+const emit = (msg) => { for (const c of clients) sse(c, 'rf_signal', msg) }
+function setGhost(mode) {
+  ghostMode = mode
+  const nexus = db.get('Nexus-TH_211')
+  if (nexus) nexus.battery_ok = mode === 'battery' ? 0 : 1
+  const ago = mode === 'missing' ? 3.2 * 3600e3 : mode === 'quiet' ? 25 * 60e3 : 0
+  if (ago) for (const r of db.values()) r.last_seen = Date.now() - ago
+  const base = { decoded: true, persisted: true, band: '433', rx_profile: 'ook433-std', modulation: 'OOK', rssi: -48 }
+  if (mode === 'somfy') emit({ ...base, model: 'Somfy-RTS', id: 'A1B2C3', control: 'Down (4)', counter: 17, frequency: 433.42 })
+  if (mode === 'new') emit({ ...base, model: 'GT-WT02', id: Math.floor(Math.random() * 250), temperature_C: 7.3, humidity: 71, battery_ok: 1, frequency: 433.92 })
+}
+
 function signalFrom(s) {
   const noise = (a) => +(a + (Math.random() - 0.5) * 0.4).toFixed(1)
   const prof = PROFILES.find(p => p.id === s.p)
@@ -202,7 +221,7 @@ function signalFrom(s) {
   if (s.h != null) msg.humidity = Math.round(s.h + (Math.random() - 0.5) * 2)
   if (s.moisture != null) msg.moisture = s.moisture
   if (s.hca != null) msg.hca_current = s.hca
-  if (s.model !== 'wMBus-Techem-HKV') msg.battery_ok = 1
+  if (s.model !== 'wMBus-Techem-HKV') msg.battery_ok = ghostMode === 'battery' && s.model === 'Nexus-TH' ? 0 : 1
   if (db.has(`${s.model}_${s.id}`)) msg.persisted = true
   return msg
 }
@@ -215,7 +234,7 @@ setInterval(() => {
   const f = {}
   for (const b of ['433', '868']) {
     const floor = b === '433' ? -104 : -100
-    const burst = Math.random() < 0.08
+    const burst = !spectrum.borrowed(b) && Math.random() < 0.08
     f['p' + b] = Math.round(floor + Math.random() * 6 + (burst ? 25 + Math.random() * 20 : 0))
     f['m' + b] = f['p' + b] - 3
     f['avg' + b] = floor; f['th' + b] = floor + 6
@@ -226,10 +245,12 @@ setInterval(() => {
 }, 200)
 setInterval(() => {
   if (!clients.size || Date.now() < offlineUntil) return
-  const candidates = SENSORS.filter(s => active(s.band).id === s.p)
+  if (ghostMode === 'quiet') return
+  const candidates = SENSORS.filter(s => !(ghostMode === 'missing' && s.model === 'Nexus-TH') && !spectrum.borrowed(s.band) && active(s.band).id === s.p)
   if (!candidates.length || Math.random() < 0.3) {
     if (Math.random() < 0.3) {
       const b = Math.random() < 0.5 ? '433' : '868'
+      if (spectrum.borrowed(b)) return
       radio[b].raw++; stats[active(b).id].unparsed++
       const raw = { model: `${b} MHz Gerät`, status: 'classified', band: b, frequency: active(b).freqMHz, rx_profile: active(b).id, modulation: active(b).modulation, rssi: -95, fingerprint: 'pwm-500/1000', duration: 41000 }
       for (const c of clients) sse(c, 'rf_signal', raw)
@@ -253,9 +274,10 @@ function rfOverview() {
     const floor = b === '433' ? -104 : -100
     return {
       band: b, ok: true, freqMHz: p.freqMHz, sensitivity: r.sens, rssi: Math.round(floor + Math.random() * 5), noiseFloor: floor, threshold: floor + 6,
-      receiving: Math.random() < 0.1, rawSignals: r.raw, ignored: Math.floor(r.raw / 4), decoded: r.decoded, queueDrops: 0, regErrors: 0,
+      receiving: !spectrum.borrowed(b) && Math.random() < 0.1, rawSignals: r.raw, ignored: Math.floor(r.raw / 4), decoded: r.decoded, queueDrops: 0, regErrors: 0,
       profile: p.id, modulation: p.modulation, bitrateKbps: p.bitrateKbps, bwKHz: p.bwKHz, devKHz: p.modulation === 'FSK' ? 47 : 0,
       profileElapsedMs: now - r.start, profileDwellMs: p.dwellMs,
+      rmt: { squelchDb: ghostMode === 'noise' && b === '433' ? 10 : 0 },
       ...(b === '868' ? { wmbus: { active: p.modulation === 'wM-Bus', syncs: 120, ok: 37, bad: 4, overflow: 0, lastError: '' } } : { forcedEnds: 0 }),
     }
   })
@@ -281,6 +303,21 @@ async function dataRoute(req, res, url, b) {
   if (m === 'GET' && p === '/api/system') return send(res, 200, system())
   if (m === 'GET' && p === '/api/wifi/status') return send(res, 200, wifiStatus())
   if (m === 'GET' && p === '/api/rf/overview') return send(res, 200, rfOverview())
+  if (m === 'GET' && p === '/api/rf/spectrum') return send(res, 200, spectrum.current())
+  if (m === 'POST' && p === '/api/rf/spectrum') {
+    const { bands } = spectrum.current()
+    if (!validConfig(b, bands)) return fail(res, 400, 'invalid', 'Ungültige Spektrumeinstellung')
+    if (flag('rf-scan')) return fail(res, 409, 'busy', 'Suchlauf läuft')
+    if (!bands[b.band].available || flag('no-spectrum')) return fail(res, 503, 'unavailable', 'Funkmodul nicht verfügbar')
+    return send(res, 200, spectrum.start(b))
+  }
+  if (m === 'POST' && p === '/api/rf/spectrum/stop') return send(res, 200, spectrum.stop())
+  if (m === 'GET' && p === '/api/rf/spectrum/data') {
+    const since = url.searchParams.get('since')
+    if (!/^\d+$/.test(since) || Number(since) > 0xffffffff) return fail(res, 400, 'invalid', 'Ungültige Sequenznummer')
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' })
+    return res.end(spectrum.data(Number(since)))
+  }
   if (m === 'GET' && p === '/api/rf/devices') return send(res, 200, [...db.values()])
   if (m === 'DELETE' && p === '/api/rf/devices') { db.clear(); return send(res, 200, { ok: true }) }
   if (m === 'POST' && p === '/api/rf/devices/persist') { db.set(b.device_key, { ...b, signal_count: 1, mqtt_enabled: 0, first_seen: Date.now() - BOOT, last_seen: Date.now() - BOOT }); return send(res, 200, { ok: true }) }
@@ -334,6 +371,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/__mock/totp') return send(res, 200, { code: totp(auth.pendingSecret || auth.totpSecret || TEST_SECRET), secret: TEST_SECRET })
   if (p === '/api/__mock/expire') { sessions.clear(); for (const c of clients) c.end(); return send(res, 200, { ok: true }) }
   if (p === '/api/__mock/reset') { resetAuth(); for (const c of clients) c.end(); return send(res, 200, { ok: true }) }
+  if (p === '/api/__mock/ghost') { setGhost(url.searchParams.get('m') || 'off'); return send(res, 200, { ok: true }) }
   if (p === '/api/__mock/offline') { offlineUntil = Date.now() + Number(url.searchParams.get('s') || 20) * 1000; return send(res, 200, { ok: true }) }
   if (Date.now() < offlineUntil) { req.socket.destroy(); return }
 

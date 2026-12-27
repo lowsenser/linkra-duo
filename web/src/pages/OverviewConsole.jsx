@@ -7,6 +7,7 @@ import { wifi, rf, mqtt, events, deviceList, liveFrame } from '../lib/store'
 import { fmtAgo, fmtMHz, rssiClass, readingRank as rank, isWmbus } from '../lib/format'
 import { expert } from '../lib/prefs'
 import { go } from '../lib/router'
+import { GhostSlot } from '../components/GhostSlot'
 
 // Design variant "Konsole": built like SDR software – one status line, a large
 // waterfall with LED level meters, a dense sensor table and a telegram log.
@@ -97,6 +98,7 @@ export function ConsoleOverview() {
   const o = rf.value
   return (
     <div class="page-in space-y-3">
+      <GhostSlot />
       <StatusLine />
       <Card title="Wasserfall · 433 / 868 MHz" icon={Waves} right={<WaterfallLegend palette="phosphor" />} body="p-3">
         <div class="flex gap-3 items-stretch">
@@ -104,7 +106,7 @@ export function ConsoleOverview() {
           <div class="hidden sm:flex gap-1 pt-1"><VuMeter band="433" height={232} /><VuMeter band="868" height={232} /></div>
         </div>
       </Card>
-      <div class="grid xl:grid-cols-5 gap-3">
+      <div class="grid grid-cols-1 xl:grid-cols-5 gap-3">
         <Card title="Sensoren" icon={Thermometer} body="p-0" class="xl:col-span-3" right={<button class="btn btn-sm" onClick={() => go('devices')}>Alle</button>}>
           <SensorTable />
         </Card>
@@ -113,7 +115,7 @@ export function ConsoleOverview() {
         </Card>
       </div>
       {expert.value && (
-        <div class="grid lg:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <RadioCard m={o?.modules.find(m => m.band === '433')} profiles={o?.profiles} pinned={o?.pinned} />
           <RadioCard m={o?.modules.find(m => m.band === '868')} profiles={o?.profiles} pinned={o?.pinned} />
         </div>

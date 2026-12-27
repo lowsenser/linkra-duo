@@ -68,6 +68,7 @@ body {
     box-shadow: 0 1px 0 0 rgb(255 255 255 / .04) inset, 0 10px 30px -18px rgb(0 0 0 / .5);
   }
   .card-h { @apply flex items-center justify-between gap-3 px-4 py-3 border-b border-line/70; }
+  .card-h:has(.wf-legend) { @apply flex-wrap gap-y-2; }
   .card-t { @apply text-[12px] font-semibold uppercase tracking-[.12em] text-muted flex items-center gap-2; }
   .label { @apply text-[10.5px] uppercase tracking-[.14em] text-muted font-medium; }
   .btn { @apply inline-flex items-center justify-center gap-1.5 px-3 h-8 rounded-lg text-[13px] font-medium border border-line bg-raised/80 text-fg hover:border-accent/60 hover:text-accent transition-colors disabled:opacity-40 disabled:pointer-events-none; }

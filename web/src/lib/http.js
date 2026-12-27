@@ -50,7 +50,7 @@ const AUTH_INPUT = /^\/api\/auth\/(login|setup|status)\b/
 
 export function createApi(fetchImpl = (...a) => fetch(...a)) {
   return async function api(path, opts = {}) {
-    const { json, timeoutMs, ...rest } = opts
+    const { json, timeoutMs, binary, signal, ...rest } = opts
     const init = { cache: 'no-store', credentials: 'same-origin', ...rest }
     const headers = { ...(rest.headers || {}) }
     if (json !== undefined) {
@@ -63,15 +63,22 @@ export function createApi(fetchImpl = (...a) => fetch(...a)) {
     // Hard timeout: a request the gateway dropped must not hold one of the
     // browser's 6 connections per host (that froze the UI until a reload).
     const ctrl = new AbortController()
+    const abort = () => ctrl.abort()
+    if (signal?.aborted) abort()
+    else signal?.addEventListener('abort', abort)
     const timer = setTimeout(() => ctrl.abort(), timeoutMs || 4000)
     init.signal = ctrl.signal
     let r, text
     try {
       r = await fetchImpl(path, init)
+      if (binary && r.ok) return await r.arrayBuffer()
       text = await r.text()
     } catch (e) {
       throw new ApiError(e?.name === 'AbortError' ? 'Zeitüberschreitung – das Gerät antwortet nicht' : 'Gerät nicht erreichbar', { code: 'network' })
-    } finally { clearTimeout(timer) }
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
+    }
     let data = null
     try { data = text ? JSON.parse(text) : null } catch { data = text }
     if (!r.ok) {

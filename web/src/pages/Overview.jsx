@@ -10,6 +10,7 @@ import { fmtAgo, readingRank as rank, isWmbus } from '../lib/format'
 import { expert, variant } from '../lib/prefs'
 import { ConsoleOverview } from './OverviewConsole'
 import { go } from '../lib/router'
+import { GhostSlot } from '../components/GhostSlot'
 
 
 export function Mini({ icon: Icon, label, value, sub, tone = '' }) {
@@ -62,6 +63,7 @@ function StudioOverview() {
 
   return (
     <div class="page-in space-y-3">
+      <GhostSlot />
       <div class="grid md:grid-cols-2 xl:grid-cols-12 gap-3">
         <div class="xl:col-span-4"><BandLive band="433" /></div>
         <div class="xl:col-span-4"><BandLive band="868" /></div>

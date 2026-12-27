@@ -23,6 +23,7 @@ public:
     uint8_t index() const { return idx_; }
     const char* name() const { return name_; }
     int gdo0() const { return pins_.gdo0; }
+    int miso() const { return pins_.miso; }
     float frequency() const { return freqMHz_; }
 
     // RAII guard for multi-step sequences (recursive: methods below lock as well)
@@ -61,6 +62,7 @@ public:
     // wM-Bus packet mode changes many registers; save/restore the whole set
     void saveRegs();
     void restoreRegs();
+    bool restoreRegsVerified();          // every register read back; false = keep the saved set, try again
     bool regsSaved() const { return saved_; }
 
     CC1101* radio() { return radio_; }

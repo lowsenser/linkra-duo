@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { LayoutDashboard, Radio, Boxes, Waves, Cpu, Settings, FlaskConical, LogOut, UserRound } from 'lucide-preact'
+import { LayoutDashboard, Radio, Boxes, Waves, ChartNoAxesCombined, Cpu, Settings, FlaskConical, LogOut, UserRound } from 'lucide-preact'
 import './styles/index.css'
 import { route } from './lib/router'
 import { theme, expert } from './lib/prefs'
@@ -18,6 +18,7 @@ import iconLight from './assets/icon-light.webp'
 // Expert pages are loaded on first visit only (start page budget, review 07 §3.4)
 const Live = lazy(() => import('./pages/Live').then(m => m.Live))
 const RadioPage = lazy(() => import('./pages/Radio').then(m => m.RadioPage))
+const Spectrum = lazy(() => import('./pages/Spectrum').then(m => m.Spectrum))
 const SystemPage = lazy(() => import('./pages/System').then(m => m.SystemPage))
 
 // [route, label, icon, page, expertOnly]
@@ -26,6 +27,7 @@ const NAV = [
   ['live', 'Live', Radio, Live, true],
   ['devices', 'Geräte', Boxes, Devices, false],
   ['radio', 'Funk & Profile', Waves, RadioPage, true],
+  ['spectrum', 'Spektrum', ChartNoAxesCombined, Spectrum, true],
   ['system', 'System', Cpu, SystemPage, true],
   ['settings', 'Einstellungen', Settings, SettingsPage, false],
 ]
@@ -79,7 +81,9 @@ function UserBox() {
 function Shell() {
   const { page, arg } = route.value
   const nav = NAV.filter(n => !n[4] || expert.value)
-  const entry = NAV.find(n => n[0] === page) || HIDDEN[page] || NAV[0]
+  // Live and Radio also have direct links from the basic overview.
+  const entries = page === 'spectrum' ? nav : NAV
+  const entry = entries.find(n => n[0] === page) || HIDDEN[page] || NAV[0]
   const Page = entry[3]
   const dark = theme.value === 'dark'
   const isActive = (id) => entry[0] === id || (id === 'settings' && entry[0] === 'mqtt')
@@ -125,9 +129,9 @@ function Shell() {
       <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 grid border-t border-line bg-panel/90 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
         style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }} aria-label="Hauptnavigation">
         {nav.map(([id, label, Icon]) => (
-          <a key={id} href={`#${id}`} aria-current={isActive(id) ? 'page' : undefined}
+          <a key={id} href={`#${id}`} aria-label={label} aria-current={isActive(id) ? 'page' : undefined}
             class={`flex flex-col items-center justify-center gap-0.5 min-h-[52px] py-1.5 text-[10px] ${isActive(id) ? 'text-accent' : 'text-muted'}`}>
-            <Icon class="w-5 h-5" aria-hidden="true" />{label.split(' ')[0]}
+            <Icon class="w-5 h-5" aria-hidden="true" />{id === 'settings' && expert.value ? 'Optionen' : label.split(' ')[0]}
           </a>
         ))}
       </nav>

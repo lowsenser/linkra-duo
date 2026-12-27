@@ -13,8 +13,11 @@
 // one-click install with SHA-256 check), WiFi credentials kept in NVS (release builds carry none).
 // 0.8.1-beta (2026-12-15): web UI embedded in the firmware (updates and rollback cover both).
 // receive fixes (repeats, inFactory, squelch), 433 retuned, new 868/433 pins.
+// 0.8.2-beta (2026-12-22): expert page "Spektrum" (raw CC1101 I/Q, needs a GDO2 wire), equal receive
+// time for both 433.92 MHz profiles, Nexus fixes, "Knister" (status ghost) on the overview page.
+// Local test builds were called 0.8.3 to 0.8.8; they were never released.
 #ifndef LINKRA_FW_VERSION
-#define LINKRA_FW_VERSION "0.8.1-beta"
+#define LINKRA_FW_VERSION "0.8.2-beta"
 #endif
 
 // GitHub repository whose releases the update check reads ("owner/name"). Forks change it here.

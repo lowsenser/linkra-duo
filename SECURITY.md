@@ -36,5 +36,5 @@ Changelog.
 **English:** Please do not open public issues for security vulnerabilities. Report them only
 via the repository's **Security** tab → **"Report a vulnerability"** (GitHub private
 vulnerability reporting). Web UI and API require a login (optional TOTP 2FA) but run over
-plain HTTP on the local network; the setup hotspot is open and firmware images are not
-signed – these known beta limitations are listed above.
+plain HTTP on the local network, and firmware images are not signed – these known beta
+limitations are listed above. The setup hotspot uses WPA2 with a password unique to each device.

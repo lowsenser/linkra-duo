@@ -21,8 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import linkra_client as lc
 
 BASE_868 = dict(band="868", mod="FSK", freqMHz=868.35, bwKHz=270, bitrateKbps=17.24, devKHz=40,
-                agc2=0x07, agc1=0x00, agc0=0x91, frend1=0xB6, fsctrl1=0x06)
+                agc2=0x07, agc1=0x00, agc0=0x91, frend1=0xB6, fsctrl1=0x06,
+                squelchHigh=6, squelchMax=12, squelchSlot=1)   # noise squelch: firmware default
 VARIANTS_868 = [
+    # noise squelch (since 0.8.2): higher limit / low cap; each variant keeps its own learned value
+    ("sqHigh20",     dict(squelchHigh=20, squelchSlot=2)),
+    ("sqMax3",       dict(squelchMax=3, squelchSlot=3)),
     ("bw203",        dict(bwKHz=203)),
     ("bw325",        dict(bwKHz=325)),
     ("f868.30",      dict(freqMHz=868.30)),
@@ -55,6 +59,7 @@ VARIANTS_433 = [
     # pulse capture (since 0.8.1): level gate soft/off, shorter idle end, no spike folding
     ("gateSoft",     dict(levelGate=1)),
     ("gateOff",      dict(levelGate=0)),
+    ("old203-soft",  dict(bwKHz=203, agc0=0x93, levelGate=1)),
     ("idle6ms",      dict(idleUs=6000)),
     ("fold0",        dict(foldHighUs=0)),
 ]

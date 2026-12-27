@@ -1,0 +1,60 @@
+{
+ "band": "868",
+ "seconds": 300,
+ "rounds": 48,
+ "started": "2026-12-26 20:31",
+ "updated": "2026-12-27 04:47",
+ "windows_discarded": 0,
+ "variants": {
+  "BASE": {
+   "minutes": 245.0,
+   "decodes": 41,
+   "per_min": 0.17,
+   "by_model": {
+    "LaCrosse-TX29IT": 41
+   },
+   "median_snr": 13,
+   "params": {
+    "band": "868",
+    "mod": "FSK",
+    "freqMHz": 868.35,
+    "bwKHz": 270,
+    "bitrateKbps": 17.24,
+    "devKHz": 40,
+    "agc2": 7,
+    "agc1": 0,
+    "agc0": 145,
+    "frend1": 182,
+    "fsctrl1": 6,
+    "squelchHigh": 6,
+    "squelchMax": 12,
+    "squelchSlot": 1
+   }
+  },
+  "sqHigh20": {
+   "minutes": 240.0,
+   "decodes": 34,
+   "per_min": 0.14,
+   "by_model": {
+    "LaCrosse-TX29IT": 34
+   },
+   "median_snr": 14.0,
+   "params": {
+    "band": "868",
+    "mod": "FSK",
+    "freqMHz": 868.35,
+    "bwKHz": 270,
+    "bitrateKbps": 17.24,
+    "devKHz": 40,
+    "agc2": 7,
+    "agc1": 0,
+    "agc0": 145,
+    "frend1": 182,
+    "fsctrl1": 6,
+    "squelchHigh": 20,
+    "squelchMax": 12,
+    "squelchSlot": 2
+   }
+  }
+ }
+}

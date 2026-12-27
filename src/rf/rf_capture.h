@@ -127,7 +127,9 @@ private:
     capture::NoiseTracker noise_;
     capture::CarrierFramer framer_;
     capture::Squelch squelch_;
-    capture::Squelch::State profSquelch_[RX_PROFILE_COUNT] = {};   // learned squelch per receive profile
+    // learned squelch per receive profile, then per A/B variant of the tuning slot
+    capture::Squelch::State profSquelch_[RX_PROFILE_COUNT + capture::Squelch::kSlots - 1] = {};
+    int sqIndex_ = -1;   // entry in use
     uint32_t sqNextMs_ = 0, sqLastCount_ = 0;
     bool sqHaveBase_ = false;
     int level_ = 1;

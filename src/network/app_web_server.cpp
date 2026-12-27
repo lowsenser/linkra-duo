@@ -801,6 +801,10 @@ void LinkraWebServer::setupRoutes() {
         t.levelGate = json["levelGate"] | 2;
         t.idleUs = json["idleUs"] | 0;
         t.foldHighUs = json["foldHighUs"] | 0xFFFF;
+        // noise squelch: limit in undecodable trains/s, max dB, own learned value per A/B variant (1..3)
+        t.squelchHigh = json["squelchHigh"] | 6;
+        t.squelchMax = json["squelchMax"] | 12;
+        t.squelchSlot = json["squelchSlot"] | 0;
         const uint32_t dur = json["durationMs"] | 60000U;
         if (rf.getScanMode() != ScanMode::FIXED || dur < 5000 || dur > 1800000 ||
             (is868 ? (t.freqMHz < 860 || t.freqMHz > 870) : (t.freqMHz < 430 || t.freqMHz > 436))) {
@@ -809,6 +813,47 @@ void LinkraWebServer::setupRoutes() {
         }
         rf.setTune(t, dur);
         request->send(200, "application/json", "{\"status\":\"tuning\"}");
+    });
+
+    // I/Q spectrum for the waterfall page (docs/web-ui.md). One module is borrowed and goes
+    // back to normal reception 10 s after the last /data request. Longer paths first:
+    // a route also matches everything below it.
+    server.on("/api/rf/spectrum/data", HTTP_GET, [](AsyncWebServerRequest *request) {
+        const uint32_t since = request->hasParam("since") ? strtoul(request->getParam("since")->value().c_str(), nullptr, 10) : 0;
+        const size_t cap = IqSpectrum::readMax();
+        std::shared_ptr<uint8_t> buf((uint8_t*)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM), heap_caps_free);
+        if (!buf) return AuthHttp::sendError(request, 503, "no_memory", "Zu wenig Speicher");
+        const size_t len = RFManager::getInstance().spectrum().read(since, buf.get(), cap);
+        AsyncWebServerResponse* r = request->beginResponse("application/octet-stream", len,
+            [buf, len](uint8_t* out, size_t max, size_t index) -> size_t {
+                const size_t n = index < len ? std::min(max, len - index) : 0;
+                memcpy(out, buf.get() + index, n);
+                return n;
+            });
+        r->addHeader("Cache-Control", "no-store");
+        request->send(r);
+    });
+    server.on("/api/rf/spectrum/stop", HTTP_POST, [](AsyncWebServerRequest *request, JsonVariant &json) {
+        RFManager::getInstance().stopSpectrum();
+        request->send(200, "application/json", RFManager::getInstance().spectrum().statusJson());
+    });
+    server.on("/api/rf/spectrum", HTTP_GET, [](AsyncWebServerRequest *request) {
+        request->send(200, "application/json", RFManager::getInstance().spectrum().statusJson());
+    });
+    server.on("/api/rf/spectrum", HTTP_POST, [](AsyncWebServerRequest *request, JsonVariant &json) {
+        RFManager& rf = RFManager::getInstance();
+        IqSpectrum::Config c;
+        const char* band = json["band"] | "";
+        c.is868 = strcmp(band, "868") == 0;
+        if (!c.is868 && strcmp(band, "433") != 0) return AuthHttp::sendError(request, 400, "invalid", "Band 433 oder 868 angeben");
+        c.freqMHz = json["freqMHz"] | 0.0;
+        c.spanKHz = json["spanKHz"] | 406.25f;
+        c.fft = json["fft"] | 512;
+        c.rowsPerS = json["rowsPerS"] | 10;
+        if (rf.getScanMode() != ScanMode::FIXED) return AuthHttp::sendError(request, 409, "busy", "Erst den Suchlauf beenden");
+        if (!rf.spectrum().available(c.is868)) return AuthHttp::sendError(request, 503, "unavailable", "An diesem Modul ist die zweite Datenleitung (GDO2) nicht angeschlossen");
+        if (const char* e = rf.startSpectrum(c)) return AuthHttp::sendError(request, 400, "invalid", e);
+        request->send(200, "application/json", rf.spectrum().statusJson());
     });
 
     // Receive profiles: status + per-profile hit statistics
@@ -849,6 +894,8 @@ void LinkraWebServer::setupRoutes() {
         Serial.println("[API] POST /api/rf/mode (no body → toggle)");
         auto currentMode = RFManager::getInstance().getScanMode();
         if (currentMode == ScanMode::FIXED) {
+            if (RFManager::getInstance().spectrum().owned() >= 0 || RFManager::getInstance().spectrum().wanted() >= 0)
+                return AuthHttp::sendError(request, 409, "busy", "Erst das Spektrum beenden");
             SweepConfig cfg;
             RFManager::getInstance().setScanMode(ScanMode::CONTINUOUS_SWEEP, cfg);
             request->send(200, "application/json", "{\"status\":\"sweep_started\"}");
@@ -867,6 +914,8 @@ void LinkraWebServer::setupRoutes() {
         JsonObject doc = json.as<JsonObject>();
         String mode = doc["mode"] | "fixed";
         
+        if ((mode == "sweep" || mode == "dualscan") && (RFManager::getInstance().spectrum().owned() >= 0 || RFManager::getInstance().spectrum().wanted() >= 0))
+            return AuthHttp::sendError(request, 409, "busy", "Erst das Spektrum beenden");
         if (mode == "sweep") {
             SweepConfig cfg;
             if (doc["startMHz"])  cfg.startFreqMHz = doc["startMHz"];

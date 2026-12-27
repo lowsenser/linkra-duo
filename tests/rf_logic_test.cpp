@@ -3,6 +3,7 @@
 // Build: see scripts/run_tests.sh
 #include "../src/rf/rf_logic.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -153,6 +154,12 @@ static void testRotation() {
         seq.push_back(RX_PROFILES[cur].id);
         CHECK(!RX_PROFILES[cur].testOnly && !RX_PROFILES[cur].is868);
     }
+    uint32_t tHome = 0, tWide = 0;   // both 433.92 profiles get the same time
+    for (const auto& s : seq) {
+        if (s == "ook433-92") tHome += r.dwell(idx(s.c_str()));
+        if (s == "ook433-92w") tWide += r.dwell(idx(s.c_str()));
+    }
+    CHECK(tHome == tWide);
     for (size_t i = 0; i < seq.size(); i++) CHECK(seq[i] == (i % 2 ? "ook433-92" : i % 4 == 0 ? "ook433-42" : "ook433-92w"));
 
     // 868: fsk868-8k and ook868 only every 4th round, wM-Bus every round
@@ -191,7 +198,79 @@ static void testRotation() {
     CHECK(r.decide(true, -1, 0, 0, -1, -1, true, false).next >= 0);
 }
 
+static std::string twin(TwinMerger& t, const char* model, int id, int ch, float temp, int hum, uint32_t now) {
+    JsonDocument d;
+    d["model"] = model; d["id"] = id; d["channel"] = ch; d["temperature_C"] = temp; d["humidity"] = hum;
+    d["mic"] = "CHECKSUM";
+    const bool merged = t.merge(d.as<JsonObject>(), now);
+    CHECK(merged == d["mic"].isNull());
+    return d["model"].as<std::string>();
+}
+
+static void testTwins() {
+    const char *N = "Nexus-TH", *B = "Bresser-3CH";
+    const uint32_t min = 60000;
+    TwinMerger t;
+    CHECK(twin(t, B, 33, 1, 10.9f, 85, 0) == B);                   // no Nexus reading known
+    CHECK(twin(t, N, 33, 1, 10.9f, 85, 1 * min) == N);
+    CHECK(twin(t, B, 33, 1, 10.9f, 85, 1 * min + 600) == N);
+    CHECK(twin(t, B, 33, 1, 11.4f, 88, 3 * min) == N);
+    CHECK(twin(t, B, 34, 1, 10.9f, 85, 3 * min) == B);             // other id, channel or values
+    CHECK(twin(t, B, 33, 2, 10.9f, 85, 3 * min) == B);
+    CHECK(twin(t, B, 33, 1, 14.0f, 88, 3 * min) == B);
+    CHECK(twin(t, B, 33, 1, 11.4f, 60, 3 * min) == B);
+    CHECK(twin(t, B, 33, 1, 11.4f, 88, 15 * min) == N);
+    CHECK(twin(t, B, 33, 1, 11.4f, 88, 16 * min) == B);            // only Nexus readings count for the window
+    CHECK(twin(t, "Rubicson-Temperature", 33, 1, 11.4f, 88, 17 * min) == "Rubicson-Temperature");
+
+    // Nexus telegram that passes the Rubicson CRC by chance (the CRC byte is the humidity)
+    for (float temp : {21.4f, -3.7f}) {
+        const int raw = (int)std::lround(temp * 10);
+        const uint8_t head[4] = {33, (uint8_t)(0x80 | 0x10 | ((raw >> 8) & 0x0F)), (uint8_t)raw, 0xF0};
+        int hum = -1;   // the byte that brings the CRC over the whole telegram to 0
+        for (int h = 0; h < 256; h++) {
+            uint8_t crc = 0x6C;
+            for (int i = 0; i < 5; i++) {
+                crc ^= i < 4 ? head[i] : (uint8_t)h;
+                for (int k = 0; k < 8; k++) crc = crc & 0x80 ? (uint8_t)((crc << 1) ^ 0x31) : (uint8_t)(crc << 1);
+            }
+            if (!crc) hum = h;
+        }
+        auto rubicson = [&](TwinMerger& m, uint32_t now) {
+            JsonDocument d;
+            d["model"] = "Rubicson-Temperature"; d["id"] = 33; d["channel"] = 2; d["battery_ok"] = 1;
+            d["temperature_C"] = temp; d["mic"] = "CRC";
+            const bool merged = m.merge(d.as<JsonObject>(), now);
+            CHECK(merged == (d["model"] == N) && merged == d["mic"].isNull());
+            CHECK(!merged || d["humidity"].as<int>() == hum);
+            return merged;
+        };
+        TwinMerger r;
+        CHECK(!rubicson(r, 0));                                    // no Nexus sensor known
+        twin(r, N, 33, 2, temp, hum + 20, min);
+        CHECK(!rubicson(r, 2 * min));                              // a real Rubicson: the CRC is no humidity
+        twin(r, N, 33, 2, temp + 0.3f, hum - 2, 3 * min);
+        CHECK(rubicson(r, 4 * min));
+    }
+
+    // millis() wraps around
+    CHECK(twin(t, N, 40, 1, 5, 50, 0xFFFFFF00u) == N);
+    CHECK(twin(t, B, 40, 1, 5, 50, 1000) == N);
+
+    // table full: the oldest entry is replaced
+    TwinMerger f;
+    for (int i = 0; i < 9; i++) twin(f, N, 100 + i, 1, 20, 50, 1000 + i);
+    CHECK(twin(f, B, 100, 1, 20, 50, 2000) == B);
+    CHECK(twin(f, B, 101, 1, 20, 50, 2000) == N && twin(f, B, 108, 1, 20, 50, 2000) == N);
+
+    // telegram without values is left alone
+    JsonDocument d;
+    d["model"] = B;
+    CHECK(!t.merge(d.as<JsonObject>(), 0) && d["model"] == B);
+}
+
 int main() {
+    testTwins();
     testPlausibility();
     testDeviceKey();
     testTable();

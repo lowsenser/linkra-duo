@@ -1,0 +1,108 @@
+{
+ "band": "433",
+ "seconds": 300,
+ "rounds": 2,
+ "started": "2026-12-26 11:12",
+ "updated": "2026-12-26 12:19",
+ "windows_discarded": 0,
+ "variants": {
+  "BASE": {
+   "minutes": 35.0,
+   "decodes": 72,
+   "per_min": 2.06,
+   "by_model": {
+    "Nexus-TH": 30,
+    "GT-WT02": 42
+   },
+   "median_snr": 12.0,
+   "params": {
+    "band": "433",
+    "mod": "OOK",
+    "freqMHz": 433.92,
+    "bwKHz": 162,
+    "bitrateKbps": 3.79,
+    "devKHz": 0,
+    "minPulseUs": 0,
+    "agc2": 199,
+    "agc1": 64,
+    "agc0": 146,
+    "frend1": 182,
+    "fsctrl1": 6
+   }
+  },
+  "old203-16dB": {
+   "minutes": 10.0,
+   "decodes": 9,
+   "per_min": 0.9,
+   "by_model": {
+    "Nexus-TH": 8,
+    "GT-WT02": 1
+   },
+   "median_snr": 17,
+   "params": {
+    "band": "433",
+    "mod": "OOK",
+    "freqMHz": 433.92,
+    "bwKHz": 203,
+    "bitrateKbps": 3.79,
+    "devKHz": 0,
+    "minPulseUs": 0,
+    "agc2": 199,
+    "agc1": 64,
+    "agc0": 147,
+    "frend1": 182,
+    "fsctrl1": 6
+   }
+  },
+  "gateSoft": {
+   "minutes": 10.0,
+   "decodes": 21,
+   "per_min": 2.1,
+   "by_model": {
+    "GT-WT02": 12,
+    "Nexus-TH": 9
+   },
+   "median_snr": 12,
+   "params": {
+    "band": "433",
+    "mod": "OOK",
+    "freqMHz": 433.92,
+    "bwKHz": 162,
+    "bitrateKbps": 3.79,
+    "devKHz": 0,
+    "minPulseUs": 0,
+    "agc2": 199,
+    "agc1": 64,
+    "agc0": 146,
+    "frend1": 182,
+    "fsctrl1": 6,
+    "levelGate": 1
+   }
+  },
+  "old203-soft": {
+   "minutes": 10.0,
+   "decodes": 10,
+   "per_min": 1.0,
+   "by_model": {
+    "Nexus-TH": 6,
+    "GT-WT02": 4
+   },
+   "median_snr": 20.5,
+   "params": {
+    "band": "433",
+    "mod": "OOK",
+    "freqMHz": 433.92,
+    "bwKHz": 203,
+    "bitrateKbps": 3.79,
+    "devKHz": 0,
+    "minPulseUs": 0,
+    "agc2": 199,
+    "agc1": 64,
+    "agc0": 147,
+    "frend1": 182,
+    "fsctrl1": 6,
+    "levelGate": 1
+   }
+  }
+ }
+}

@@ -25,6 +25,7 @@ export const conn = signal('offline')          // SSE: live | connecting | offli
 export const online = signal(true)             // gateway answers polls
 export const offlineSince = signal(0)
 export const lastPoll = signal(0)
+export const dbReady = signal(false)           // saved devices loaded, no gap in the stream since
 export const sys = signal(null)                // /api/system
 export const wifi = signal(null)               // /api/wifi/status
 export const rf = signal(null)                 // /api/rf/overview
@@ -158,6 +159,7 @@ let es = null
 let sseWanted = false
 let sseFails = 0
 let lastSseMs = 0
+let lastEventMs = 0                            // last event really received (not reset by a reconnect)
 let reconnectTimer = null, hiddenTimer = null, watchdog = null
 
 function closeES() { if (es) { es.close(); es = null } }
@@ -180,15 +182,19 @@ function connectSSE() {
   conn.value = 'connecting'
   lastSseMs = Date.now()
   es = new EventSource('/api/events')
-  es.onopen = () => { conn.value = 'live'; sseFails = 0; lastSseMs = Date.now() }
+  es.onopen = () => {
+    // After a longer gap (sleeping tab, outage) "last seen" is out of date: ask the database
+    if (lastEventMs && Date.now() - lastEventMs > 60000) { dbLoaded = false; dbReady.value = false; loadDbDevices() }
+    conn.value = 'live'; sseFails = 0; lastSseMs = Date.now()
+  }
   es.onerror = () => { sseFails++; scheduleReconnect(backoffDelay(sseFails, 3000, 30000)) }
   // rf_rssi arrives at 5 Hz: any event proves the stream is alive
   es.addEventListener('rf_rssi', (e) => {
-    lastSseMs = Date.now()
+    lastEventMs = lastSseMs = Date.now()
     try { onRssiFrame(JSON.parse(e.data)) } catch { }
   })
   es.addEventListener('rf_signal', (e) => {
-    lastSseMs = Date.now()
+    lastEventMs = lastSseMs = Date.now()
     let raw; try { raw = JSON.parse(e.data) } catch { return }
     const ev = normalizeEvent(raw, ++evSeq)
     ev.meas = ev.decoded ? measurements(raw) : []
@@ -306,8 +312,12 @@ export async function loadDbDevices() {
       const fromDb = {
         persisted: true, count: Math.max(d.signal_count || 0, ex?.count || 0),
         mqttEnabled: d.mqtt_enabled === 1 || d.mqtt_enabled === true,
+        firstSeenVague: !(d.first_seen > 1e12),       // time since some boot, maybe an earlier one
       }
-      if (ex) { map.set(key, { ...ex, ...fromDb }); continue }
+      if (ex) {
+        map.set(key, { ...ex, ...fromDb, firstSeen: firstSeen ?? ex.firstSeen, lastSeen: Math.max(lastSeen || 0, ex.lastSeen || 0) || null })
+        continue
+      }
       const raw = { model: d.model, id: d.device_id }
       if (d.temperature != null) raw.temperature_C = d.temperature
       if (d.humidity != null) raw.humidity = d.humidity
@@ -319,7 +329,7 @@ export async function loadDbDevices() {
         rssi: d.rssi, last: raw, meas: measurements(raw), history: [], intervals: [], profiles: {}, ...fromDb,
       })
     }
-    devices.value = map
+    batch(() => { devices.value = map; dbReady.value = true })
   } catch { }
 }
 

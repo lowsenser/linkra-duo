@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { live, onLiveFrame, onSignal, rf } from '../lib/store'
+import { labelStart } from '../lib/labels'
 
 // Waterfall of the receive channels: one row per profile frequency, time runs
 // right to left, colour = peak level above the noise floor in each 200 ms frame.
@@ -109,7 +110,7 @@ export function Waterfall({ height = 230, seconds = 120, palette = 'ice' }) {
 
       // decoded telegrams
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace'
-      const lastLabelX = {}
+      const labelEnd = {}      // right end of the last label per lane
       for (const m of markers) {
         if (m.t < t0) continue
         const li = laneIdx(lanes, m.band, m.f)
@@ -119,10 +120,14 @@ export function Waterfall({ height = 230, seconds = 120, palette = 'ice' }) {
         ctx.shadowColor = m.wm ? '#2dd4bf' : BAND_COL[m.band]; ctx.shadowBlur = 8
         ctx.beginPath(); ctx.arc(x, y, m.wm ? 2 : 3, 0, Math.PI * 2); ctx.fill()
         ctx.shadowBlur = 0
-        if (!m.wm && laneH >= 16 && (lastLabelX[li] == null || x - lastLabelX[li] > 110)) {
-          ctx.fillStyle = 'rgba(226,234,243,0.85)'
-          ctx.fillText(m.label, Math.min(x + 6, w - 120), y - 5)
-          lastLabelX[li] = x
+        if (!m.wm && laneH >= 16) {
+          const width = ctx.measureText(m.label).width
+          const start = labelStart(x, width, w - 8, labelEnd[li])
+          if (start != null) {
+            ctx.fillStyle = 'rgba(226,234,243,0.85)'
+            ctx.fillText(m.label, start, y - 5)
+            labelEnd[li] = start + width
+          }
         }
       }
 
@@ -163,11 +168,11 @@ export function Waterfall({ height = 230, seconds = 120, palette = 'ice' }) {
 
 /** Small legend for the waterfall colour scale */
 export const WaterfallLegend = ({ palette = 'ice' }) => { const LUT = LUTS[palette] || LUTS.ice; return (
-  <div class="flex items-center gap-2 text-[11px] text-muted">
+  <div class="wf-legend flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
     <span>Rauschen</span>
     <span class="h-2 w-28 rounded-full" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${LUT[15]}, ${LUT[80]}, ${LUT[130]}, ${LUT[180]}, ${LUT[225]}, ${LUT[255]})` }} />
     <span>+{SPAN_DB} dB</span>
-    <span class="ml-2 inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-white shadow-[0_0_6px_#fff]" />Telegramm</span>
+    <span class="sm:ml-2 inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-white shadow-[0_0_0_1.5px_rgba(122,136,158,.8)]" />Telegramm</span>
     <span class="inline-flex items-center gap-1"><span class="w-3 h-2 rounded-sm" style={{ background: 'rgba(45,212,191,0.5)' }} />wM-Bus-Paketmodus</span>
   </div>
 ) }

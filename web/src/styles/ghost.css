@@ -1,0 +1,32 @@
+/* Ghost on the overview page (loaded with components/Ghost.jsx) */
+.gh-pic{--gh-bg:#0a72ae;--gh-ring:#3d93c4;background:var(--gh-bg);border-radius:14px;overflow:hidden;flex:none;width:132px;padding:6px}
+.dark .gh-pic{--gh-bg:#07304a;--gh-ring:#17506f}
+.gh-pic svg{display:block;width:100%;height:auto;overflow:visible}
+@media(max-width:480px){.gh-pic{width:100px}}
+.gh-k{fill:#0b2a3c}.gh-l{fill:none;stroke:#0b2a3c;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.gh-ao{fill:none;stroke:#7fc0dc;stroke-width:25;stroke-linecap:round}.gh-ai{fill:none;stroke:#f3fbff;stroke-width:20;stroke-linecap:round}
+.gh-w{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round}
+.gh-ant{fill:none;stroke:#d5eef8;stroke-width:6;stroke-linecap:round}
+.gh-pic g{transform-box:view-box}
+.gh-float{animation:gh-fl 4.5s ease-in-out infinite}.gh-sh{transform-origin:120px 252px;animation:gh-sh 4.5s ease-in-out infinite}
+.gh-body{transform-origin:120px 205px;animation:gh-br 4.5s ease-in-out infinite}
+.gh-eye{transform-origin:120px 104px;animation:gh-bl 5.2s infinite}
+.gh-nod{transform-origin:120px 200px;animation:gh-nod 1.9s ease-in-out infinite}
+.gh-lean{transform-origin:120px 205px;animation:gh-lean 3.2s ease-in-out infinite}
+.gh-seek{animation:gh-seek 3.4s ease-in-out infinite}
+.gh-shake{animation:gh-shake .28s linear infinite}
+.gh-flick{animation:gh-flick 1.7s linear infinite}
+.gh-pulse{animation:gh-pulse 1.9s ease-out infinite}.gh-pulse.gh-b{animation-delay:.3s}
+.gh-sway{transform-origin:186px 150px;animation:gh-sway 4s ease-in-out infinite}
+.gh-fade{animation:gh-fade 3.6s ease-in-out infinite}
+.gh-z{animation:gh-z 3.6s ease-in-out infinite}.gh-z.gh-b{animation-delay:1.2s}
+@keyframes gh-fl{50%{transform:translateY(-8px)}}@keyframes gh-sh{50%{transform:scaleX(.84)}}
+@keyframes gh-br{50%{transform:scale(1.018,.985)}}@keyframes gh-bl{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}
+@keyframes gh-nod{0%,45%,100%{transform:none}20%{transform:rotate(5deg) translateY(5px)}}
+@keyframes gh-lean{0%,100%{transform:rotate(5deg)}50%{transform:rotate(9deg)}}
+@keyframes gh-seek{0%,100%{transform:translateX(-7px)}50%{transform:translateX(8px)}}
+@keyframes gh-shake{25%{transform:translateX(-1.6px)}75%{transform:translateX(1.6px)}}
+@keyframes gh-flick{0%,100%{opacity:.95}18%{opacity:.35}24%{opacity:.85}52%{opacity:.6}58%{opacity:.2}66%{opacity:.9}}
+@keyframes gh-pulse{0%{opacity:0}35%{opacity:1}100%{opacity:.15}}
+@keyframes gh-sway{50%{transform:rotate(-4deg)}}@keyframes gh-fade{0%,100%{opacity:.85}50%{opacity:.45}}
+@keyframes gh-z{0%,100%{opacity:.35;transform:translateY(4px)}50%{opacity:1;transform:translateY(-5px)}}

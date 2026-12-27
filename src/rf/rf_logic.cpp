@@ -1,5 +1,6 @@
 #include "rf_logic.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace rflogic {
@@ -62,6 +63,62 @@ uint32_t payloadHash(JsonObjectConst telegram) {
         all += ';';
     }
     return keyHash(all);
+}
+
+// Checksum byte of a Rubicson telegram, rebuilt from its values (layout: rubicson.c). In a Nexus
+// telegram the same byte is the humidity.
+static uint8_t rubicsonCrc(JsonObjectConst t) {
+    const int temp = (int)std::lround(t["temperature_C"].as<float>() * 10.0f);
+    const uint8_t b[4] = {(uint8_t)t["id"].as<int>(),
+                          (uint8_t)((t["battery_ok"].as<int>() ? 0x80 : 0) | ((t["channel"].as<int>() - 1) & 3) << 4 |
+                                    ((temp >> 8) & 0x0F)),
+                          (uint8_t)(temp & 0xFF), 0xF0};
+    uint8_t crc = 0x6C;
+    for (uint8_t v : b) {
+        crc ^= v;
+        for (int i = 0; i < 8; i++) crc = crc & 0x80 ? (uint8_t)(crc << 1 ^ 0x31) : (uint8_t)(crc << 1);
+    }
+    return crc;
+}
+
+bool TwinMerger::isTwinModel(const char* model) {
+    return strcmp(model, "Bresser-3CH") == 0 || strcmp(model, "Rubicson-Temperature") == 0;
+}
+
+bool TwinMerger::merge(JsonObject telegram, uint32_t now) {
+    const char* model = telegram["model"] | "";
+    const bool nexus = strcmp(model, "Nexus-TH") == 0;
+    const bool rubicson = strcmp(model, "Rubicson-Temperature") == 0;
+    if (!nexus && !rubicson && strcmp(model, "Bresser-3CH") != 0) return false;
+    if (!telegram["id"].is<int>() || !telegram["channel"].is<int>() || !telegram["temperature_C"].is<float>() ||
+        (!rubicson && !telegram["humidity"].is<float>()))
+        return false;
+    const Seen cur = {true, telegram["id"].as<int>(), telegram["channel"].as<int>(),
+                      telegram["temperature_C"].as<float>(),
+                      rubicson ? (float)rubicsonCrc(telegram) : telegram["humidity"].as<float>(), now};
+
+    Seen* slot = nullptr;
+    for (Seen& s : seen_)
+        if (s.used && s.id == cur.id && s.channel == cur.channel) slot = &s;
+
+    if (nexus) {
+        if (!slot) {   // free slot, else the oldest one
+            slot = &seen_[0];
+            for (Seen& s : seen_) {
+                if (!s.used) { slot = &s; break; }
+                if (now - s.ms > now - slot->ms) slot = &s;
+            }
+        }
+        *slot = cur;
+        return false;
+    }
+    if (!slot || now - slot->ms >= kWindowMs || std::fabs(cur.temp - slot->temp) > kMaxTempDiff ||
+        std::fabs(cur.hum - slot->hum) > kMaxHumDiff)
+        return false;
+    telegram["model"] = "Nexus-TH";
+    telegram.remove("mic");   // checksum of the other protocol, Nexus has none
+    if (rubicson) telegram["humidity"] = (int)cur.hum;
+    return true;
 }
 
 uint32_t keyHash(const char* s, size_t n) {

@@ -66,6 +66,13 @@ void SignalPipeline::process(char* message, const RxMeta& meta) {
         return;
     }
 
+    // Nexus sensor whose telegram was read as Bresser or Rubicson: keep one device.
+    static rflogic::TwinMerger twins;
+    if ((!rflogic::TwinMerger::isTwinModel(doc["model"] | "") ||
+         DeviceDatabase::getInstance().isDevicePersisted(rflogic::deviceKey("Nexus-TH", doc["id"]).c_str())) &&
+        twins.merge(doc.as<JsonObject>(), meta.rxMs ? meta.rxMs : millis()))
+        Serial.println("[RF] Telegramm als Nexus-TH geführt (gleicher Sensor)");
+
     RFSignal signal;
     signal.timestamp = millis();
     signal.frequency = havePidx ? RX_PROFILES[pidx].freqMHz : meta.freqHz / 1e6f;

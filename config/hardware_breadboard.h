@@ -53,8 +53,9 @@
 #define CC1101_MOSI_868     17
 
 // (ESP32-C6 / Matter entfernt in 0.6.0; GPIO13, 6, 7 und 8 sind frei)
-// Belegt, von Linkra nicht benutzt (bleiben hochohmig): GDO2 von R10 der Module,
-//   433 → GPIO 1 (A0), 868 → GPIO 47 (D12), nur für I/Q-Aufnahmen
+// GDO2 von R10 der Module (Drahtbrücke am Modul), nur für das I/Q-Spektrum; ohne Draht: -1
+#define CC1101_GDO2_433     1    // A0
+#define CC1101_GDO2_868     47   // D12
 
 // ===== Features =====
 #define HAS_SEPARATE_LEDS   1

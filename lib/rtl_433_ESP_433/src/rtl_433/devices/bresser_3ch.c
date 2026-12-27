@@ -117,5 +117,8 @@ r_device const bresser_3ch = {
         .gap_limit   = 625,  // long gap (with short pulse) is ~500 us, sync gap is ~750 us
         .reset_limit = 1250, // maximum gap is 1000 us (long gap + longer sync gap on last repeat)
         .decode_fn   = &bresser_3ch_decode,
+        // Linkra patch: some sensors send a Nexus and a Bresser part in one transmission. Run
+        // after Nexus (10), so that such a sensor always reports under the same name.
+        .priority    = 20,
         .fields      = output_fields,
 };

@@ -133,6 +133,20 @@ static void testSquelch() {
     v.restore(st, 900000);
     CHECK(v.update(0, 901000) == 5);
     CHECK(v.update(0, 905000) == 4);
+    // limits per profile: higher rate limit, lower cap
+    Squelch h;
+    h.setLimits(20, 12);
+    CHECK(h.update(15, 1000) == 0 && h.update(21, 2000) == 2);
+    Squelch m;
+    m.setLimits(6, 3);
+    m.update(50, 1000);
+    CHECK(m.update(50, 2000) == 3);
+    m.restore({9, false, 0, 0}, 3000);
+    CHECK(m.db() == 3);
+    for (const RxProfile& p : RX_PROFILES) {
+        const CaptureParams c = paramsFor(p);
+        CHECK(c.squelchHigh == 6 && c.squelchMax == 12 && c.squelchSlot == 0);
+    }
     q.set(-3);
     CHECK(q.db() == 0);
 }

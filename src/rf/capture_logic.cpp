@@ -10,6 +10,9 @@ CaptureParams paramsFor(const RxProfile& p) {
     c.idleUs = p.idleUs ? p.idleUs : (c.ook ? 10000 : 3000);
     c.levelGate = p.levelGate;
     c.minPairs = c.ook ? 17 : 10;
+    c.squelchHigh = p.squelchHigh;
+    c.squelchMax = p.squelchMax;
+    c.squelchSlot = p.squelchSlot < Squelch::kSlots ? p.squelchSlot : 0;
     return c;
 }
 
@@ -60,7 +63,7 @@ bool NoiseTracker::sample(int rssi, bool receiving) {
 }
 
 int Squelch::update(uint32_t n, uint32_t now) {
-    if (n > kHigh) {
+    if (n > high_) {
         set(db_ + 2);
         lastRaiseMs_ = now;
         raised_ = true;

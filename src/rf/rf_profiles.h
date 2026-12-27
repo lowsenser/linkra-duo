@@ -32,6 +32,11 @@ struct RxProfile {
     uint8_t levelGate = 2;  // OOK packages vs. receive threshold: 0 off, 1 soft (decode, count), 2 hard (drop)
     uint16_t idleUs = 0;    // end of an OOK package after this silence (default 10 ms)
     uint16_t foldHighUs = 0xFFFF;  // fold isolated carrier spikes shorter than this (OOK default 150 us)
+    // Noise squelch (capture::Squelch): raise the threshold above this many undecodable trains per
+    // second, by at most squelchMax dB.
+    uint8_t squelchHigh = 6;
+    uint8_t squelchMax = 12;
+    uint8_t squelchSlot = 0;       // tuning only: 1..3 = own learned value per A/B variant
 };
 
 static constexpr uint32_t RX_PROFILE_TAG_BASE = 1000;
@@ -43,7 +48,10 @@ static const RxProfile RX_PROFILES[] = {
     // A/B 2026-12-15 with the correct antennas, independent transmissions only, 10 min each:
     // 162/12 dB 38, 162/16 dB 35, 203/12 dB 31, 162/8 dB 17, 203/16 dB (old home) 13 of ~37 sent
     // by three sensors. The old setting is kept as "ook433-92w".
-    {"ook433-92", false, RxMod::OOK, 433.92f, 3.79f, 0, 162, 0, 45000, true,
+    // 2026-12-16 the same sensors arrived 3-5 dB weaker and it was the other way round: 12 dB lost
+    // two of four sensors completely, 203/16 dB got all of them (135 kHz brought nothing). So both
+    // get the same time: home runs twice per cycle (2 x 30 s), "ook433-92w" once (60 s).
+    {"ook433-92", false, RxMod::OOK, 433.92f, 3.79f, 0, 162, 0, 30000, true,
      "OOK 433.92 MHz, 162 kHz: Wettersensoren, Fernbedienungen", 0xC7, 0x40, 0x92},
     // Previous wide profile (also covers Somfy RTS at 433.42) — kept for A/B comparison
     // A/B 2026-11-21: 433.67/541 and /650 lost most 433.92 sensors (noise +2..3 dB) -> pin only
@@ -58,7 +66,7 @@ static const RxProfile RX_PROFILES[] = {
 
     // ---- 868 MHz module ----
     {"fsk868-17k", true, RxMod::FSK, 868.35f, 17.24f, 40.0f, 270, 30, 25000, true,
-     "FSK 868.3 MHz 17.24 kbit/s: LaCrosse, TX29, WH31E"},
+     "FSK 868.3 MHz 17.24 kbit/s: LaCrosse, TX29, WH31E"},   // squelch limit 20/s instead of 6/s: no gain (A/B 2026-12-26, 8 h)
     {"fsk868-8k", true, RxMod::FSK, 868.30f, 8.21f, 57.0f, 270, 50, 6000, false,
      "FSK 868.3 MHz ~8 kbit/s: Bresser 5/6/7-in-1, slow FSK"},
     {"fsk868-38k", true, RxMod::FSK, 868.30f, 38.4f, 40.0f, 325, 15, 15000, false,
@@ -86,9 +94,9 @@ static const RxProfile RX_PROFILES[] = {
     // Pin only, for an A/B test against "wmbus-t1c1" (review P3: CRC rate).
     {"wmbus-ref", true, RxMod::WMBUS, 868.95f, 103.0f, 38.0f, 325, 0, 0, false,
      "TEST: wM-Bus mit Referenz-Registern (culfw/TI) für den Vergleich", 0x43, 0x09, 0xB5, true, 0xB6, 0x08},
-    // Former home profile (203 kHz, upstream AGC, 16 dB boundary). Short visits: two weak sensors
-    // (a second Nexus, a LaCrosse-TX141) were only received with it in the A/B test of 2026-12-15.
-    {"ook433-92w", false, RxMod::OOK, 433.92f, 3.79f, 0, 203, 0, 15000, false,
+    // Former home profile (203 kHz, upstream AGC, 16 dB boundary): weak sensors. Same share of the
+    // time as the home profile (see there).
+    {"ook433-92w", false, RxMod::OOK, 433.92f, 3.79f, 0, 203, 0, 60000, false,
      "OOK 433.92 MHz, 203 kHz: schwache Sensoren neben der Mitte", 0xC7, 0x40, 0x93},
 };
 

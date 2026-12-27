@@ -8,6 +8,7 @@ export const themePref = signal(load('linkra.theme', 'system'))   // system | li
 export const expert = signal(load('linkra.expert', false))          // full technical view
 const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 export const motion = signal(load('linkra.motion', !reduced))       // animations (default follows the system)
+export const ghost = signal(load('linkra.ghost', true))               // status figure on the overview page
 export const variant = signal(load('linkra.variant', 'console'))     // design: studio | console
 
 const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
@@ -24,6 +25,7 @@ effect(() => {
 })
 effect(() => save('linkra.theme', themePref.value))
 effect(() => save('linkra.expert', expert.value))
+effect(() => save('linkra.ghost', ghost.value))
 effect(() => {
   save('linkra.motion', motion.value)
   document.documentElement.classList.toggle('no-motion', !motion.value)
